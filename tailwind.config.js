@@ -12,7 +12,16 @@ export default {
     theme: {
         extend: {
             fontFamily: {
-                sans: ['Figtree', ...defaultTheme.fontFamily.sans],
+                sans: ['Tajawal', 'Figtree', ...defaultTheme.fontFamily.sans],
+                serif: ['Playfair Display', 'serif'],
+            },
+            colors: {
+                brand: {
+                    dark: '#0F172A',
+                    orange: '#E07A5F',
+                    light: '#FAF9F6',
+                    text: '#334155',
+                },
             },
         },
     },

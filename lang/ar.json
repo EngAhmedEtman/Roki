@@ -1,0 +1,14 @@
+{
+    "Email": "البريد الإلكتروني",
+    "Password": "كلمة المرور",
+    "Remember me": "تذكرني",
+    "Forgot your password?": "نسيت كلمة المرور؟",
+    "Log in": "تسجيل الدخول",
+    "Name": "الاسم",
+    "Confirm Password": "تأكيد كلمة المرور",
+    "Already registered?": "عندك حساب بالفعل؟",
+    "Register": "إنشاء حساب",
+    "Email Password Reset Link": "إرسال رابط استعادة كلمة المرور",
+    "Reset Password": "تعيين كلمة مرور جديدة",
+    "Forgot your password? No problem. Just let us know your email address and we will email you a password reset link that will allow you to choose a new one.": "نسيت كلمة المرور؟ اكتب بريدك الإلكتروني، وهنبعتلك رابط تختار منه كلمة مرور جديدة."
+}

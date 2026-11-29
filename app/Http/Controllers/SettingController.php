@@ -15,9 +15,9 @@ class SettingController extends Controller
 
     public function update(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'site_logo'        => 'nullable|image|mimes:jpeg,png,jpg,svg,webp|max:2048',
-            'whatsapp_number'  => 'required|string|max:20',
+            'whatsapp_number'  => ['required', 'string', 'regex:/^\+?[1-9][0-9\s-]{7,19}$/'],
             'whatsapp_message' => 'required|string|max:255',
             'contact_page_url' => 'nullable|url|max:255',
             'contact_email'    => 'nullable|email|max:255',
@@ -28,6 +28,7 @@ class SettingController extends Controller
         ], [
             'site_logo.image'           => 'اللوجو يجب أن يكون صورة',
             'whatsapp_number.required'  => 'رقم الواتساب مطلوب',
+            'whatsapp_number.regex'     => 'اكتب رقم واتساب دولي صحيح بكود الدولة، مثل 201000000000',
             'whatsapp_message.required' => 'نص الرسالة مطلوب',
             'contact_page_url.url'      => 'الرابط غير صالح',
             'contact_email.email'       => 'البريد الإلكتروني غير صالح',
@@ -37,7 +38,8 @@ class SettingController extends Controller
             'social_x.url'              => 'رابط منصة X غير صالح',
         ]);
 
-        $data = $request->except('_token', '_method', 'site_logo');
+        $data = \Illuminate\Support\Arr::except($validated, ['site_logo']);
+        $data['whatsapp_number'] = preg_replace('/\D/', '', $data['whatsapp_number']);
 
         if ($request->hasFile('site_logo')) {
             $path = $request->file('site_logo')->store('settings', 'public');

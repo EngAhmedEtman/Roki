@@ -1,5 +1,13 @@
 @extends('layouts.admin')
 
+@section('breadcrumbs')
+    <a href="{{ route('admin.dashboard') }}" class="text-slate-400 hover:text-blue-600 transition-colors">الرئيسية</a>
+    <i data-lucide="chevron-left" class="w-4 h-4 text-slate-300"></i>
+    <a href="{{ route('admin.designs.index') }}" class="text-slate-400 hover:text-blue-600 transition-colors">التصميمات</a>
+    <i data-lucide="chevron-left" class="w-4 h-4 text-slate-300"></i>
+    <span class="text-slate-800">تعديل تصميم</span>
+@endsection
+
 @section('content')
 <div class="mb-8">
     <div class="flex items-center gap-4 mb-2">
@@ -10,129 +18,150 @@
     </div>
 </div>
 
-<div class="bg-white rounded-xl shadow-sm border border-slate-100 p-6 max-w-2xl">
+<div class="bg-white rounded-2xl shadow-xl shadow-slate-200/40 border border-slate-100 p-8 max-w-5xl transition-all duration-300">
     <form action="{{ route('admin.designs.update', $design) }}" method="POST" enctype="multipart/form-data">
         @csrf
         @method('PUT')
 
-        {{-- Title --}}
-        <div class="mb-6">
-            <label class="block text-sm font-medium text-slate-700 mb-2">
-                عنوان التصميم <span class="text-red-500">*</span>
-            </label>
-            <input
-                type="text"
-                name="title"
-                value="{{ old('title', $design->title) }}"
-                class="w-full border rounded-lg px-4 py-2.5 focus:outline-none focus:border-orange-500 transition bg-slate-50 {{ $errors->has('title') ? 'border-red-400 bg-red-50' : 'border-slate-200' }}"
-            >
-            @error('title')
-                <p class="field-error mt-1">
-                    <i data-lucide="alert-circle" class="w-3.5 h-3.5"></i>
-                    {{ $message }}
-                </p>
-            @enderror
-        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+            {{-- Column 1: Text Inputs --}}
+            <div class="col-span-1 md:col-span-2 lg:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-6 items-start h-fit">
 
-        {{-- Subtitle --}}
-        <div class="mb-6">
-            <label class="block text-sm font-medium text-slate-700 mb-2">وصف قصير</label>
-            <input
-                type="text"
-                name="subtitle"
-                value="{{ old('subtitle', $design->subtitle) }}"
-                class="w-full border rounded-lg px-4 py-2.5 focus:outline-none focus:border-orange-500 transition bg-slate-50 {{ $errors->has('subtitle') ? 'border-red-400 bg-red-50' : 'border-slate-200' }}"
-                placeholder="مثال: تصميم كلاسيكي راقي"
-            >
-            @error('subtitle')
-                <p class="field-error mt-1">
-                    <i data-lucide="alert-circle" class="w-3.5 h-3.5"></i>
-                    {{ $message }}
-                </p>
-            @enderror
-        </div>
+                {{-- Title --}}
+                <div class="col-span-1">
+                    <label class="block text-sm font-bold text-slate-700 mb-1.5">
+                        عنوان التصميم <span class="text-rose-500">*</span>
+                    </label>
+                    <input
+                        type="text"
+                        name="title"
+                        value="{{ old('title', $design->title) }}"
+                        class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all shadow-sm bg-slate-50 focus:bg-white {{ $errors->has('title') ? 'border-rose-400 bg-rose-50 focus:ring-rose-500/50' : 'border-slate-200' }}"
+                    >
+                    @error('title')
+                        <p class="field-error mt-1 text-rose-500 text-xs font-bold flex items-center gap-1">
+                            <i data-lucide="alert-circle" class="w-3.5 h-3.5"></i> {{ $message }}
+                        </p>
+                    @enderror
+                </div>
 
-        {{-- Image --}}
-        <div class="mb-6">
-            <label class="block text-sm font-medium text-slate-700 mb-2">صورة التصميم</label>
+                {{-- Subtitle --}}
+                <div class="col-span-1">
+                    <label class="block text-sm font-bold text-slate-700 mb-1.5">وصف قصير</label>
+                    <input
+                        type="text"
+                        name="subtitle"
+                        value="{{ old('subtitle', $design->subtitle) }}"
+                        class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all shadow-sm bg-slate-50 focus:bg-white {{ $errors->has('subtitle') ? 'border-rose-400 bg-rose-50 focus:ring-rose-500/50' : 'border-slate-200' }}"
+                        placeholder="مثال: تصميم كلاسيكي راقي"
+                    >
+                    @error('subtitle')
+                        <p class="field-error mt-1 text-rose-500 text-xs font-bold flex items-center gap-1">
+                            <i data-lucide="alert-circle" class="w-3.5 h-3.5"></i> {{ $message }}
+                        </p>
+                    @enderror
+                </div>
 
-            @if($design->image)
-                <div class="mb-4 p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-start gap-4">
-                    <img src="{{ Storage::url($design->image) }}" class="h-24 w-20 object-cover rounded-lg shadow-sm flex-shrink-0">
-                    <div>
-                        <p class="text-sm font-semibold text-slate-700 mb-1">الصورة الحالية</p>
-                        <p class="text-xs text-slate-500">ارفع صورة جديدة لاستبدالها، أو اتركها كما هي</p>
+                {{-- Admin Notes --}}
+                <div class="col-span-1 md:col-span-2 bg-amber-50/50 border border-amber-200/50 rounded-lg p-4 relative overflow-hidden">
+                    <div class="absolute top-0 right-0 w-1 h-full bg-amber-400"></div>
+                    <label class="block text-sm font-bold text-amber-800 mb-1.5 flex items-center gap-2">
+                        <i data-lucide="lock" class="w-4 h-4"></i> ملاحظات الإدارة (خاصة)
+                    </label>
+                    <textarea
+                        name="notes"
+                        rows="2"
+                        class="w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 transition-all shadow-sm bg-white border-amber-200/50 resize-none text-sm"
+                        placeholder="أضف ملاحظة خاصة لا تظهر للعميل..."
+                    >{{ old('notes', $design->notes) }}</textarea>
+                </div>
+
+                {{-- Link --}}
+                <div class="col-span-1 md:col-span-2">
+                    <label class="block text-sm font-bold text-slate-700 mb-1.5">رابط خارجي (اختياري)</label>
+                    <input
+                        type="url"
+                        name="link"
+                        value="{{ old('link', $design->link) }}"
+                        dir="ltr"
+                        class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all shadow-sm bg-slate-50 focus:bg-white border-slate-200"
+                        placeholder="https://"
+                    >
+                    @error('link')
+                        <p class="field-error mt-1 text-rose-500 text-xs font-bold flex items-center gap-1"><i data-lucide="alert-circle" class="w-3.5 h-3.5"></i> {{ $message }}</p>
+                    @enderror
+                </div>
+
+            </div>
+
+            {{-- Column 2: Image & Status --}}
+            <div class="col-span-1 space-y-6">
+                {{-- Image --}}
+                <div>
+                    <label class="block text-sm font-bold text-slate-700 mb-2">صورة التصميم</label>
+
+                    @if($design->image_url)
+                        <div class="mb-4 p-4 bg-slate-50/80 rounded-2xl border border-slate-200 flex flex-col items-center gap-3">
+                            <img src="{{ $design->image_url }}" alt="{{ $design->title }}" class="h-32 w-full object-cover rounded-xl shadow-sm">
+                            <div class="text-center">
+                                <p class="text-sm font-bold text-slate-700">الصورة الحالية</p>
+                                <p class="text-[11px] text-slate-500 mt-0.5">ارفع صورة جديدة لاستبدالها، أو اتركها</p>
+                            </div>
+                        </div>
+                    @endif
+
+                    <div id="drop-zone"
+                        class="relative border-2 border-dashed rounded-2xl p-6 text-center cursor-pointer transition-all duration-300
+                               {{ $errors->has('image') ? 'border-rose-400 bg-rose-50' : 'border-slate-300 hover:border-blue-500 hover:bg-blue-50/50 bg-slate-50/50' }}">
+                        <input type="file" id="image-input" name="image" accept="image/*" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10">
+
+                        <div id="drop-placeholder" class="py-2">
+                            <div class="w-12 h-12 bg-white rounded-full shadow-sm flex items-center justify-center mx-auto mb-3">
+                                <i data-lucide="upload-cloud" class="w-5 h-5 text-blue-500"></i>
+                            </div>
+                            <p class="text-sm font-bold text-slate-700 mb-1">صورة جديدة</p>
+                            <p class="text-[11px] text-slate-500 font-medium">PNG, JPG, WEBP (حتى 5MB)</p>
+                        </div>
+
+                        <div id="image-preview" class="hidden relative z-20">
+                            <img id="preview-img" src="" alt="معاينة" class="max-h-40 mx-auto rounded-xl shadow-md border border-slate-200">
+                            <p id="preview-name" class="text-xs font-medium text-slate-500 mt-3 truncate px-2"></p>
+                            <button type="button" onclick="clearImage()" class="mt-2 text-xs text-rose-500 hover:text-rose-700 font-bold flex items-center gap-1 mx-auto bg-rose-50 px-3 py-1.5 rounded-lg transition-colors">
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> إزالة الاختيار
+                            </button>
+                        </div>
                     </div>
+                    @error('image')
+                        <p class="field-error mt-2 text-rose-500 text-xs font-bold flex items-center gap-1">
+                            <i data-lucide="alert-circle" class="w-3.5 h-3.5"></i> {{ $message }}
+                        </p>
+                    @enderror
                 </div>
-            @endif
 
-            {{-- Drop Zone --}}
-            <div id="drop-zone"
-                class="relative border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-all
-                       {{ $errors->has('image') ? 'border-red-400 bg-red-50' : 'border-slate-200 hover:border-orange-400 bg-slate-50' }}">
-                <input type="file" id="image-input" name="image" accept="image/*" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
-                <div id="drop-placeholder">
-                    <i data-lucide="upload-cloud" class="w-10 h-10 mx-auto text-slate-400 mb-2"></i>
-                    <p class="text-sm font-medium text-slate-600">اسحب صورة جديدة هنا أو انقر للاختيار</p>
-                    <p class="text-xs text-slate-400 mt-1">PNG, JPG, WEBP — الحجم الأقصى 5MB (سيتم ضغطها تلقائياً)</p>
+                {{-- is_active --}}
+                <div class="bg-slate-50 rounded-2xl p-5 border border-slate-100 mt-auto">
+                    <label class="flex items-center gap-3 cursor-pointer group">
+                        <div class="relative flex items-center">
+                            <input type="checkbox" name="is_active" value="1" {{ old('is_active', $design->is_active) ? 'checked' : '' }}
+                                class="sr-only peer">
+                            <div class="w-11 h-6 bg-slate-300 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                        </div>
+                        <div class="flex flex-col">
+                            <span class="text-sm font-bold text-slate-800 group-hover:text-blue-600 transition-colors">تفعيل التصميم</span>
+                        </div>
+                    </label>
                 </div>
-                <div id="image-preview" class="hidden">
-                    <img id="preview-img" src="" alt="معاينة" class="max-h-48 mx-auto rounded-lg shadow">
-                    <p id="preview-name" class="text-xs text-slate-500 mt-2"></p>
-                    <button type="button" onclick="clearImage()" class="mt-2 text-xs text-red-500 hover:text-red-700 font-medium flex items-center gap-1 mx-auto">
-                        <i data-lucide="x" class="w-3 h-3"></i> إزالة الاختيار
-                    </button>
-                </div>
-            </div>
-
-            @error('image')
-                <p class="field-error mt-2">
-                    <i data-lucide="alert-circle" class="w-3.5 h-3.5"></i>
-                    {{ $message }}
-                </p>
-            @enderror
-        </div>
-
-        {{-- Admin-only Notes & Link --}}
-        <div class="mb-6 bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-4">
-            <p class="text-xs font-bold text-amber-700 flex items-center gap-1.5">
-                <i data-lucide="lock" class="w-3.5 h-3.5"></i>
-                حقول خاصة بالأدمن — لا تظهر للعملاء
-            </p>
-            <div>
-                <label class="block text-sm font-medium text-slate-700 mb-2">ملاحظة</label>
-                <textarea name="notes" rows="2" placeholder="ملاحظات خاصة عن هذا التصميم..."
-                    class="w-full border border-amber-200 rounded-lg px-4 py-2.5 bg-white focus:outline-none focus:border-orange-500 transition resize-none">{{ old('notes', $design->notes) }}</textarea>
-            </div>
-            <div>
-                <label class="block text-sm font-medium text-slate-700 mb-2">رابط مرجعي</label>
-                <input type="url" name="link" value="{{ old('link', $design->link) }}"
-                    placeholder="https://..." dir="ltr"
-                    class="w-full border border-amber-200 rounded-lg px-4 py-2.5 bg-white focus:outline-none focus:border-orange-500 transition">
-                @error('link')
-                    <p class="field-error mt-1"><i data-lucide="alert-circle" class="w-3.5 h-3.5"></i> {{ $message }}</p>
-                @enderror
             </div>
         </div>
 
-        {{-- is_active --}}
-        <div class="mb-8">
-            <label class="flex items-center gap-3 cursor-pointer">
-                <input type="checkbox" name="is_active" value="1"
-                    {{ old('is_active', $design->is_active) ? 'checked' : '' }}
-                    class="w-5 h-5 text-orange-500 rounded border-slate-300 focus:ring-orange-500">
-                <span class="text-slate-700 font-medium">تفعيل وعرض في الصفحة الرئيسية</span>
-            </label>
-        </div>
-
-        <div class="flex gap-4">
+        <div class="flex gap-3 mt-8 pt-6 border-t border-slate-100">
             <button type="submit"
-                class="bg-orange-500 text-white px-6 py-2.5 rounded-lg font-bold hover:bg-orange-600 transition flex items-center gap-2">
+                class="bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-5 py-2 rounded-lg text-sm font-bold hover:from-blue-700 hover:to-indigo-700 transition-all shadow-md shadow-blue-500/30 flex items-center gap-2 transform hover:-translate-y-0.5">
                 <i data-lucide="save" class="w-4 h-4"></i>
                 تحديث التصميم
             </button>
             <a href="{{ route('admin.designs.index') }}"
-                class="bg-slate-100 text-slate-600 px-6 py-2.5 rounded-lg font-bold hover:bg-slate-200 transition">
+                class="bg-white text-slate-600 border border-slate-200 px-5 py-2 rounded-lg text-sm font-bold hover:bg-slate-50 hover:text-slate-800 transition-all flex items-center gap-2">
                 إلغاء
             </a>
         </div>

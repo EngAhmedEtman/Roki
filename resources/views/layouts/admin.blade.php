@@ -4,18 +4,29 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>لوحة التحكم | Designs</title>
-    <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/lucide@latest"></script>
-    <script src="https://cdn.tailwindcss.com"></script>
+    @vite('resources/css/app.css')
+    @livewireStyles
     <style>
-        body { font-family: 'Tajawal', sans-serif; background-color: #f8fafc; }
+        body { font-family: 'Cairo', sans-serif; background-color: #f1f5f9; }
+        [x-cloak] { display: none !important; }
+        :focus-visible { outline: 3px solid #6366f1; outline-offset: 3px; }
+        @media (max-width: 767px) {
+            main header { padding-inline: 16px !important; }
+            main > div { padding: 16px !important; }
+            button, input, select, textarea { min-height: 44px; }
+            input, select, textarea { font-size: 16px !important; }
+            #toast-container { right: 12px; left: 12px; min-width: 0; max-width: none; }
+            table td a, table td button { min-width: 40px; min-height: 44px; }
+        }
+        @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
         /* Toast Notification */
         #toast-container {
             position: fixed;
             top: 1.5rem;
-            left: 50%;
-            transform: translateX(-50%);
+            right: 1.5rem;
             z-index: 9999;
             display: flex;
             flex-direction: column;
@@ -57,13 +68,13 @@
         }
 
         /* Field error style */
-        .field-error { 
-            font-size: 0.78rem; 
-            color: #dc2626; 
-            margin-top: 0.35rem; 
-            display: flex; 
-            align-items: center; 
-            gap: 0.3rem; 
+        .field-error {
+            font-size: 0.78rem;
+            color: #dc2626;
+            margin-top: 0.35rem;
+            display: flex;
+            align-items: center;
+            gap: 0.3rem;
         }
         input.has-error, textarea.has-error, select.has-error {
             border-color: #fca5a5 !important;
@@ -90,41 +101,40 @@
     @endif
 
     <!-- Sidebar -->
-    <aside class="w-64 bg-slate-900 text-white flex flex-col hidden md:flex flex-shrink-0">
-        <div class="h-16 flex items-center justify-center border-b border-slate-800 px-4">
-            <span class="text-lg font-bold text-white">🎨 لوحة تحكم Designs</span>
+    <button id="sidebar-backdrop" class="hidden fixed inset-0 z-40 bg-slate-950/60 md:hidden" aria-label="إغلاق القائمة" tabindex="-1"></button>
+    <aside id="admin-sidebar" class="w-64 bg-slate-900/95 backdrop-blur-xl border-l border-slate-800 text-white flex flex-col hidden md:flex flex-shrink-0 fixed inset-y-0 right-0 z-50 md:relative">
+        <!-- Glow effect behind sidebar -->
+        <div class="absolute inset-0 bg-gradient-to-b from-indigo-500/10 to-transparent pointer-events-none"></div>
+
+        <div class="h-16 flex items-center justify-center border-b border-slate-800/50 px-4 relative z-10">
+            <a href="{{ route('home') }}" class="text-lg font-bold text-white">Roki Admin</a>
+            <button id="sidebar-close" type="button" class="md:hidden mr-auto p-2 text-white" aria-label="إغلاق القائمة">×</button>
         </div>
-        <nav class="flex-1 px-4 py-6 space-y-2">
-            <a href="{{ route('admin.dashboard') }}" class="flex items-center gap-3 px-4 py-3 rounded-lg {{ request()->routeIs('admin.dashboard') ? 'bg-orange-500 text-white font-bold' : 'text-slate-300 hover:bg-slate-800' }} transition">
-                <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
+        <nav class="flex-1 px-4 py-6 space-y-2 relative z-10">
+            <a href="{{ route('admin.dashboard') }}" class="flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-300 {{ request()->routeIs('admin.dashboard') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-500/30' : 'text-slate-400 hover:text-white hover:bg-slate-800/50' }}">
+                <i data-lucide="layout-dashboard" class="w-5 h-5 transition-transform duration-300 {{ request()->routeIs('admin.dashboard') ? 'scale-110' : '' }}"></i>
                 الرئيسية
             </a>
-            <a href="{{ route('admin.designs.index') }}" class="flex items-center gap-3 px-4 py-3 rounded-lg {{ request()->routeIs('admin.designs.*') ? 'bg-orange-500 text-white font-bold' : 'text-slate-300 hover:bg-slate-800' }} transition">
-                <i data-lucide="image" class="w-5 h-5"></i>
+            <a href="{{ route('admin.designs.index') }}" class="flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-300 {{ request()->routeIs('admin.designs.*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-500/30' : 'text-slate-400 hover:text-white hover:bg-slate-800/50' }}">
+                <i data-lucide="image" class="w-5 h-5 transition-transform duration-300 {{ request()->routeIs('admin.designs.*') ? 'scale-110' : '' }}"></i>
                 التصميمات
             </a>
-            <a href="{{ route('admin.messages.index') }}" class="flex items-center gap-3 px-4 py-3 rounded-lg {{ request()->routeIs('admin.messages.*') ? 'bg-orange-500 text-white font-bold' : 'text-slate-300 hover:bg-slate-800' }} transition relative">
-                <i data-lucide="mail" class="w-5 h-5"></i>
+            <a href="{{ route('admin.messages.index') }}" class="flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-300 relative {{ request()->routeIs('admin.messages.*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-500/30' : 'text-slate-400 hover:text-white hover:bg-slate-800/50' }}">
+                <i data-lucide="mail" class="w-5 h-5 transition-transform duration-300 {{ request()->routeIs('admin.messages.*') ? 'scale-110' : '' }}"></i>
                 الرسائل
                 @php
                     $unread = \App\Models\ContactMessage::where('is_read', false)->count();
                 @endphp
                 @if($unread > 0)
-                    <span class="absolute left-4 top-2.5 bg-red-500 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">{{ $unread }}</span>
+                    <span class="absolute left-4 top-1/2 -translate-y-1/2 bg-rose-500 text-white text-[10px] font-bold rounded-full w-5 h-5 flex items-center justify-center shadow-sm">{{ $unread }}</span>
                 @endif
             </a>
-            <a href="{{ route('admin.settings') }}" class="flex items-center gap-3 px-4 py-3 rounded-lg {{ request()->routeIs('admin.settings') ? 'bg-orange-500 text-white font-bold' : 'text-slate-300 hover:bg-slate-800' }} transition">
-                <i data-lucide="settings" class="w-5 h-5"></i>
-                الإعدادات
-            </a>
-            <div class="border-t border-slate-700 pt-4 mt-4 space-y-2">
-                <a href="{{ route('home') }}" target="_blank" class="flex items-center gap-3 px-4 py-3 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white transition text-sm">
-                    <i data-lucide="external-link" class="w-4 h-4"></i>
-                    زيارة الموقع
-                </a>
+            <a href="{{ route('admin.settings') }}" class="flex items-center gap-3 px-4 py-3 rounded-xl {{ request()->routeIs('admin.settings*') ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-800' }}"><i data-lucide="settings" class="w-5 h-5"></i>الإعدادات</a>
+            <a href="{{ route('home') }}" class="flex items-center gap-3 px-4 py-3 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800"><i data-lucide="external-link" class="w-5 h-5"></i>عرض الموقع</a>
+            <div class="border-t border-slate-800/50 pt-4 mt-4 space-y-2">
                 <form method="POST" action="{{ route('logout') }}" id="logout-form-sidebar">
                     @csrf
-                    <a href="#" onclick="event.preventDefault(); document.getElementById('logout-form-sidebar').submit();" class="flex items-center gap-3 px-4 py-3 rounded-lg text-slate-400 hover:bg-red-900/20 hover:text-red-400 transition text-sm">
+                    <a href="#" onclick="event.preventDefault(); document.getElementById('logout-form-sidebar').submit();" class="flex items-center gap-3 px-4 py-3 rounded-xl text-slate-400 hover:bg-rose-500/10 hover:text-rose-400 transition-all duration-300 text-sm">
                         <i data-lucide="log-out" class="w-4 h-4"></i>
                         تسجيل الخروج
                     </a>
@@ -136,27 +146,28 @@
     <!-- Main Content -->
     <main class="flex-1 flex flex-col h-screen overflow-hidden min-w-0">
         <!-- Header -->
-        <header class="h-16 bg-white shadow-sm flex items-center justify-between px-6 z-10 flex-shrink-0">
+        <header class="h-16 bg-white/80 backdrop-blur-md shadow-sm border-b border-slate-200/50 flex items-center justify-between px-6 z-10 flex-shrink-0">
             <div class="md:hidden flex items-center">
-                <button class="text-slate-600 focus:outline-none">
+                <button id="sidebar-open" type="button" aria-label="فتح القائمة" aria-controls="admin-sidebar" aria-expanded="false" class="text-slate-500 hover:text-slate-800 p-2 transition-colors">
                     <i data-lucide="menu" class="w-6 h-6"></i>
                 </button>
             </div>
-            <div class="hidden md:block"></div>
-            <div class="flex items-center gap-3">
-                <div class="text-left ml-4">
-                    <p class="text-sm font-bold text-slate-800">{{ auth()->user()->name }}</p>
-                    <p class="text-xs text-slate-500">{{ auth()->user()->email }}</p>
+            <div class="hidden md:flex items-center gap-2 text-sm font-semibold">
+                @hasSection('breadcrumbs')
+                    @yield('breadcrumbs')
+                @else
+                    <a href="{{ route('admin.dashboard') }}" class="text-slate-400 hover:text-blue-600 transition-colors">الرئيسية</a>
+                    <i data-lucide="chevron-left" class="w-4 h-4 text-slate-300"></i>
+                    <span class="text-slate-800">لوحة المعلومات</span>
+                @endif
+            </div>
+            <div class="flex items-center gap-4">
+                <div class="text-left ml-2">
+                    <p class="text-sm font-bold text-slate-800 leading-tight">{{ auth()->user()->name }}</p>
+                    <p class="text-[11px] font-medium text-slate-400 leading-tight">{{ auth()->user()->email }}</p>
                 </div>
-                <form method="POST" action="{{ route('logout') }}" class="flex">
-                    @csrf
-                    <button type="submit" class="flex items-center gap-2 px-3 py-2 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 transition text-sm font-bold">
-                        <i data-lucide="log-out" class="w-4 h-4"></i>
-                        <span>تسجيل خروج</span>
-                    </button>
-                </form>
-                <div class="w-9 h-9 bg-gradient-to-br from-orange-400 to-orange-600 text-white rounded-full flex items-center justify-center font-bold text-sm shadow">
-                    {{ substr(auth()->user()->name, 0, 1) }}
+                <div class="w-10 h-10 bg-gradient-to-br from-blue-500 to-indigo-600 text-white rounded-xl flex items-center justify-center font-bold text-sm shadow-md shadow-blue-500/20 border border-white">
+                    {{ mb_substr(auth()->user()->name, 0, 1) }}
                 </div>
             </div>
         </header>
@@ -168,20 +179,23 @@
     </main>
 
     <script>
-        lucide.createIcons();
+        window.lucide?.createIcons();
 
         // Mobile Sidebar Toggle
-        const menuBtn = document.querySelector('header button');
-        const sidebar = document.querySelector('aside');
-        
-        if (menuBtn && sidebar) {
-            menuBtn.addEventListener('click', () => {
-                sidebar.classList.toggle('hidden');
-                sidebar.classList.toggle('fixed');
-                sidebar.classList.toggle('inset-0');
-                sidebar.classList.toggle('z-50');
-            });
+        const menuBtn = document.getElementById('sidebar-open');
+        const sidebar = document.getElementById('admin-sidebar');
+        const backdrop = document.getElementById('sidebar-backdrop');
+        function setSidebar(open) {
+            sidebar.classList.toggle('hidden', !open);
+            backdrop.classList.toggle('hidden', !open);
+            menuBtn.setAttribute('aria-expanded', String(open));
+            if (open) document.getElementById('sidebar-close').focus();
+            else menuBtn.focus();
         }
+        menuBtn.addEventListener('click', () => setSidebar(true));
+        backdrop.addEventListener('click', () => setSidebar(false));
+        document.getElementById('sidebar-close').addEventListener('click', () => setSidebar(false));
+        document.addEventListener('keydown', e => { if (e.key === 'Escape' && menuBtn.getAttribute('aria-expanded') === 'true') setSidebar(false); });
 
         // =====================
         // Toast Notification System
@@ -200,14 +214,15 @@
 
             toast.innerHTML = `
                 <i data-lucide="${icons[type]}" class="toast-icon"></i>
-                <span class="flex-1">${message}</span>
+                <span class="flex-1"></span>
                 <button class="toast-close" onclick="dismissToast(this.parentElement)">
                     <i data-lucide="x" style="width:16px;height:16px;"></i>
                 </button>
             `;
 
+            toast.querySelector('span').textContent = message;
             container.appendChild(toast);
-            lucide.createIcons({ nodes: [toast] });
+            window.lucide?.createIcons({ nodes: [toast] });
 
             // Auto dismiss
             if (duration > 0) {
@@ -238,6 +253,7 @@
         // Expose globally so views can use it
         window.showToast = showToast;
     </script>
+    @livewireScripts
     @stack('scripts')
 </body>
 </html>

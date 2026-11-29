@@ -9,8 +9,7 @@ class ContactMessageController extends Controller
 {
     public function index()
     {
-        $messages = ContactMessage::latest()->get();
-        return view('admin.messages.index', compact('messages'));
+        return view('admin.messages.index');
     }
 
     public function store(Request $request)

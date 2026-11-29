@@ -20,6 +20,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        \Livewire\Livewire::addPersistentMiddleware([
+            \App\Http\Middleware\EnsureUserIsAdmin::class,
+            \App\Http\Middleware\EnsureUserIsActive::class,
+        ]);
         // Force HTTPS in production (handles reverse proxy / load balancer)
         if (app()->environment('production')) {
             URL::forceScheme('https');
@@ -30,7 +34,7 @@ class AppServiceProvider extends ServiceProvider
         // instead of the APP_URL value (which may still be localhost).
         if (request()->getHost() !== 'localhost') {
             $scheme = request()->isSecure() ? 'https' : 'http';
-            URL::forceRootUrl($scheme . '://' . request()->getHost());
+            URL::forceRootUrl($scheme . '://' . request()->getHttpHost());
         }
     }
 }
