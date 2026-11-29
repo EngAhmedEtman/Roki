@@ -57,7 +57,7 @@ new class extends Component
     <!-- Header & Search -->
     <div class="p-6 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <h2 class="font-bold text-slate-800 text-lg">الرسائل</h2>
-        
+
         <div class="flex items-center gap-3 w-full md:w-auto">
             <div class="relative w-full md:w-72">
                 <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-400">

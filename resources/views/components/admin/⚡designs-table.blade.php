@@ -48,7 +48,7 @@ new class extends Component
     <!-- Header & Search -->
     <div class="p-6 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <h2 class="font-bold text-slate-800 text-xl">التصميمات</h2>
-        
+
         <div class="flex items-center gap-3 w-full md:w-auto">
             <div class="relative w-full md:w-72">
                 <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-400">
@@ -120,10 +120,10 @@ new class extends Component
                             <a href="{{ route('admin.designs.edit', $design->id) }}" class="p-1 rounded border border-slate-200 bg-white text-slate-400 hover:text-blue-600 hover:border-blue-600 hover:bg-blue-50 shadow-sm transition-all inline-flex items-center justify-center" title="تعديل">
                                 <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
                             </a>
-                            <x-admin.delete-modal 
-                                action="{{ route('admin.designs.destroy', $design->id) }}" 
-                                title="حذف التصميم" 
-                                message="هل أنت متأكد من رغبتك في حذف هذا التصميم؟ لا يمكن التراجع عن هذه العملية." 
+                            <x-admin.delete-modal
+                                action="{{ route('admin.designs.destroy', $design->id) }}"
+                                title="حذف التصميم"
+                                message="هل أنت متأكد من رغبتك في حذف هذا التصميم؟ لا يمكن التراجع عن هذه العملية."
                             />
                         </div>
                     </td>
