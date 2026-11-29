@@ -10,7 +10,7 @@ ssh -p 65002 u783616692@62.72.37.49 'cd /home/u783616692/domains/etviral.com/etm
 
 Enter the SSH password when prompted. No credentials belong in Git or in this command.
 
-The script pulls `main` with `--ff-only`, installs locked Composer and npm dependencies, builds Vite assets, applies migrations, rebuilds Laravel caches, and checks `/up` and the homepage. It uses the existing Node installation under `~/.local/node/bin`. Production requires `APP_ENV=production`, `APP_DEBUG=false`, and `APP_URL=https://roki.etviral.com` in the server's `.env`.
+The script pulls `main` with `--ff-only`, installs locked Composer and npm dependencies, builds Vite assets with public read permissions, applies migrations, rebuilds Laravel caches, and checks `/up`, the homepage, and the compiled CSS/JavaScript URLs. It uses the existing Node installation under `~/.local/node/bin`. Production requires `APP_ENV=production`, `APP_DEBUG=false`, and `APP_URL=https://roki.etviral.com` in the server's `.env`.
 
 Each deployment stores the previous revision, source archive, environment, public uploads and a consistent SQLite snapshot under `~/roki-backups/<timestamp>-<revision>/`. A lock prevents concurrent deployments. The script stops if there are tracked server changes or a diverged branch; it never resets them. A failure exits nonzero and takes the app out of maintenance mode. Inspect its log before retrying.
 

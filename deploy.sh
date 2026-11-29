@@ -38,6 +38,8 @@ finish() {
     exit "$status"
 }
 trap finish EXIT
+# Backups remain private; web assets must be readable by the HTTP server.
+umask 022
 "$PHP_BIN" artisan down --retry=30
 MAINTENANCE=1
 git pull --ff-only origin "$BRANCH"
@@ -45,6 +47,8 @@ composer install --no-interaction --prefer-dist --optimize-autoloader --no-dev
 "$PHP_BIN" scripts/backup-database.php "$RELEASE_BACKUP/database.sqlite"
 npm ci --no-audit --no-fund
 npm run build
+find public/build -type d -exec chmod 0755 {} +
+find public/build -type f -exec chmod 0644 {} +
 "$PHP_BIN" artisan migrate --force
 "$PHP_BIN" artisan optimize:clear
 "$PHP_BIN" artisan config:cache
@@ -57,6 +61,10 @@ MAINTENANCE=0
 SITE_URL="$("$PHP_BIN" scripts/site-url.php)"
 curl --fail --silent --show-error --location --max-time 30 "$SITE_URL/up" > /dev/null
 curl --fail --silent --show-error --location --max-time 30 "$SITE_URL/" > /dev/null
+ASSET_URLS="$("$PHP_BIN" scripts/site-url.php --assets)"
+while IFS= read -r asset_url; do
+    curl --fail --silent --show-error --location --max-time 30 "$asset_url" > /dev/null
+done <<< "$ASSET_URLS"
 echo "Deployment complete: $(git rev-parse --short HEAD)"
 echo "Verified: $SITE_URL"
 echo "Backup: $RELEASE_BACKUP"
