@@ -9,9 +9,23 @@ use App\Http\Controllers\HomeController;
 use App\Http\Controllers\PrintStudioController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SettingController;
+use App\Http\Controllers\StorefrontSessionController;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Session\Middleware\StartSession;
+use Illuminate\View\Middleware\ShareErrorsFromSession;
 
-Route::get('/', HomeController::class)->name('home');
-Route::get('/brand/{variant}.png', BrandImageController::class)->whereIn('variant', ['preview', 'favicon'])->name('brand.image');
+// Shared storefront content contains no session, CSRF token or personalised data.
+Route::withoutMiddleware([
+    StartSession::class,
+    ShareErrorsFromSession::class,
+    ValidateCsrfToken::class,
+])->group(function () {
+    Route::get('/', HomeController::class)->name('home');
+    Route::get('/catalog/cards', HomeController::class)->name('catalog.cards');
+    Route::get('/brand/logo.webp', [BrandImageController::class, 'logo'])->name('brand.logo');
+    Route::get('/brand/{variant}.png', BrandImageController::class)->whereIn('variant', ['preview', 'favicon'])->name('brand.image');
+});
+Route::get('/storefront/session', StorefrontSessionController::class)->middleware('throttle:60,1')->name('storefront.session');
 Route::post('/track', AnalyticsController::class)->middleware('throttle:120,1')->name('track');
 
 Route::get('/dashboard', function () {

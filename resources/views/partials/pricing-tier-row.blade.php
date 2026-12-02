@@ -1,0 +1,6 @@
+<div class="settings-price-row" data-settings-row>
+    <div><label data-row-label="min" for="tier-{{ $index }}-min">من كمية</label><input data-row-field="min" id="tier-{{ $index }}-min" name="pricing_tiers[{{ $index }}][min]" type="number" min="1" max="1000000000" step="1" inputmode="numeric" value="{{ $tier['min'] ?? '' }}" required>@error('pricing_tiers.'.$index.'.min')<p class="field-error">{{ $message }}</p>@enderror</div>
+    <div><label data-row-label="max" for="tier-{{ $index }}-max">إلى كمية</label><input data-row-field="max" id="tier-{{ $index }}-max" name="pricing_tiers[{{ $index }}][max]" type="number" min="1" max="1000000000" step="1" inputmode="numeric" value="{{ $tier['max'] ?? '' }}" required>@error('pricing_tiers.'.$index.'.max')<p class="field-error">{{ $message }}</p>@enderror</div>
+    <div><label data-row-label="price" for="tier-{{ $index }}-price">سعر الكارت / ج.م.</label><input data-row-field="price" id="tier-{{ $index }}-price" name="pricing_tiers[{{ $index }}][price]" type="number" min="0" max="100000" step="0.01" inputmode="decimal" value="{{ $tier['price'] ?? '' }}" required>@error('pricing_tiers.'.$index.'.price')<p class="field-error">{{ $message }}</p>@enderror</div>
+    <button type="button" class="remove-price-row" data-remove-row aria-label="حذف شريحة التسعير">حذف</button>
+</div>

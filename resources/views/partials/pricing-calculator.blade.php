@@ -9,6 +9,11 @@
 </nav>
 
 <dialog id="pricing-dialog" class="pricing-dialog" aria-labelledby="pricing-heading" data-pricing-config="{{ json_encode($pricing, JSON_UNESCAPED_UNICODE) }}" data-whatsapp="{{ $waNumber }}">
+    @php
+        $minimumQuantity = $pricing['minimumQuantity'];
+        $quantityPresets = collect($pricing['tiers'] ? [$minimumQuantity, 50, 100, 200, 300] : [50, 100, 200, 300])->filter(fn ($quantity) => $quantity >= $minimumQuantity)->unique()->sort()->values();
+        $defaultQuantity = $quantityPresets->first() ?? $minimumQuantity;
+    @endphp
     <div class="pricing-header">
         <div><p class="eyebrow">توزيعة على ذوقك</p><h2 id="pricing-heading">احسب سعر فرحتك</h2><p>اختار الكمية والتفاصيل، وشوف الحساب لحظياً.</p></div>
         <button type="button" class="pricing-close" data-close-pricing aria-label="إغلاق حاسبة الأسعار"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
@@ -18,16 +23,17 @@
             <fieldset>
                 <legend><span class="option-step">١</span> محتاج كام كارت؟</legend>
                 <div class="quantity-presets">
-                    @foreach([50, 100, 200, 300] as $quantity)
-                        <label class="quantity-choice"><input type="radio" name="quantity_preset" value="{{ $quantity }}" @checked($quantity === 50)><span>{{ $quantity }}</span></label>
+                    @foreach($quantityPresets as $quantity)
+                        <label class="quantity-choice"><input type="radio" name="quantity_preset" value="{{ $quantity }}" @checked($quantity === $defaultQuantity)><span>{{ $quantity }}</span></label>
                     @endforeach
                     <label class="quantity-choice custom-choice"><input type="radio" name="quantity_preset" value="custom"><span>كمية تانية</span></label>
                 </div>
                 <div id="custom-quantity-field" class="custom-quantity" hidden>
                     <label for="pricing-quantity">اكتب العدد اللي محتاجه</label>
-                    <input id="pricing-quantity" type="number" min="1" max="100000" step="1" inputmode="numeric" value="50" aria-describedby="quantity-error" disabled>
-                    <p id="quantity-error" class="pricing-error" hidden>اكتب عدد صحيح من 1 إلى 100000.</p>
+                    <input id="pricing-quantity" type="number" min="{{ $minimumQuantity }}" step="1" inputmode="numeric" value="{{ $defaultQuantity }}" aria-describedby="quantity-error quantity-hint" disabled>
+                    <p id="quantity-error" class="pricing-error" hidden>أقل كمية {{ $minimumQuantity }} كارت. اكتب عدد صحيح بدون كسور.</p>
                 </div>
+                @if($pricing['tiers'])<p id="quantity-hint" class="quantity-hint">أقل كمية {{ $minimumQuantity }} كارت، وأي كمية أكبر من آخر شريحة بنفس سعر الكارت فيها.</p>@endif
             </fieldset>
             <fieldset>
                 <legend><span class="option-step">٢</span> تحب الكارت إزاي؟</legend>
@@ -51,11 +57,26 @@
         <aside class="pricing-receipt" aria-labelledby="receipt-heading">
             <div class="receipt-top"><span class="receipt-brand" lang="en">Designs</span><span>حساب توزيعاتك</span></div>
             <h3 id="receipt-heading">تفاصيل التسعيرة</h3>
-            <p class="receipt-quantity">الكمية <strong id="receipt-quantity">50 كارت</strong></p>
+            <p class="receipt-quantity">الكمية <strong id="receipt-quantity">{{ $defaultQuantity }} كارت</strong></p>
+            <p id="receipt-tier" class="receipt-tier"></p>
             <div class="receipt-columns"><span>البند</span><span>الإجمالي</span></div>
             <dl id="receipt-items"></dl>
             <div class="receipt-unit"><span>سعر الكارت بالإضافات</span><strong id="receipt-unit">—</strong></div>
-            <div class="receipt-total" role="status" aria-live="polite" aria-atomic="true"><span>الإجمالي</span><strong id="receipt-total">—</strong></div>
+            <div class="receipt-total" role="status" aria-live="polite" aria-atomic="true"><span>الإجمالي بدون الشحن</span><strong id="receipt-total">—</strong></div>
+            <div class="receipt-shipping">
+                <h4>والشحن حسب المنطقة</h4>
+                @if($pricing['shippingRates'])
+                    <dl>
+                    @foreach($pricing['shippingRates'] as $rate)
+                        <div><dt>{{ $rate['label'] ?: 'مجموعة مناطق '.($loop->iteration) }}</dt><dd>{{ number_format($rate['cents'] / 100, 2) }} ج.م.</dd></div>
+                    @endforeach
+                    </dl>
+                    @php($shippingPrices = array_column($pricing['shippingRates'], 'cents'))
+                    @if(min($shippingPrices) !== max($shippingPrices))<p>أقل شحن {{ number_format(min($shippingPrices) / 100, 2) }} ج.م. · أعلى شحن {{ number_format(max($shippingPrices) / 100, 2) }} ج.م.</p>@endif
+                @else
+                    <p>بنتفق على تكلفة الشحن حسب عنوانك.</p>
+                @endif
+            </div>
             <p id="pricing-note" class="receipt-note">الأسعار بالجنيه المصري، ولا تشمل الشحن.</p>
             <a id="pricing-order" class="button button-dark" href="{{ $contactUrl }}" @if($contactUrl !== '#contact') target="_blank" rel="noopener noreferrer" @endif data-order>اطلب التسعيرة على واتساب <span aria-hidden="true">↗</span></a>
         </aside>

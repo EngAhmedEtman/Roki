@@ -18,27 +18,29 @@ class PricingAndBrandingTest extends TestCase
         $this->actingAs(User::factory()->create(['is_active' => true, 'is_admin' => true]));
         $data = ['whatsapp_number' => '201000000000', 'whatsapp_message' => 'مرحباً'];
         $this->put('/admin/settings', $data + [
-            'pricing_card' => '2.25', 'pricing_ribbon' => '0', 'pricing_chocolate' => '3.50', 'pricing_sticker' => '',
+            'pricing_tiers_present' => '1', 'pricing_tiers' => [['min' => 30, 'max' => 50, 'price' => '2.25']],
+            'pricing_ribbon' => '0', 'pricing_chocolate' => '3.50', 'pricing_sticker' => '',
         ])->assertSessionHasNoErrors()->assertRedirect(route('admin.settings'));
 
-        $this->assertDatabaseHas('settings', ['key' => 'pricing_card', 'value' => '2.25']);
+        $this->assertDatabaseHas('settings', ['key' => 'pricing_tiers', 'value' => '[{"min":30,"max":50,"price":"2.25"}]']);
         $this->assertDatabaseHas('settings', ['key' => 'pricing_sticker', 'value' => null]);
         $this->get('/')->assertOk()->assertViewHas('pricing', fn ($pricing) => $pricing === [
-            'prices' => ['card' => 225, 'ribbon' => 0, 'chocolate' => 350, 'sticker' => null], 'currency' => 'ج.م.',
+            'prices' => ['ribbon' => 0, 'chocolate' => 350, 'sticker' => null],
+            'tiers' => [['min' => 30, 'max' => 50, 'unitCents' => 225]], 'minimumQuantity' => 30, 'shippingRates' => [], 'currency' => 'ج.م.',
         ]);
 
-        $this->put('/admin/settings', $data + ['pricing_card' => ''])->assertSessionHasNoErrors();
-        $this->get('/')->assertViewHas('pricing', fn ($pricing) => $pricing['prices']['card'] === null);
+        $this->put('/admin/settings', $data + ['pricing_tiers_present' => '1'])->assertSessionHasNoErrors();
+        $this->get('/')->assertViewHas('pricing', fn ($pricing) => $pricing['tiers'] === []);
     }
 
     public function test_invalid_prices_and_unauthorised_changes_are_rejected(): void
     {
-        $data = ['whatsapp_number' => '201000000000', 'whatsapp_message' => 'مرحباً', 'pricing_card' => '-1', 'pricing_ribbon' => '1.234', 'pricing_chocolate' => 'wrong'];
+        $data = ['whatsapp_number' => '201000000000', 'whatsapp_message' => 'مرحباً', 'pricing_tiers' => [['min' => 30, 'max' => 50, 'price' => '-1']], 'pricing_ribbon' => '1.234', 'pricing_chocolate' => 'wrong'];
         $this->actingAs(User::factory()->create(['is_active' => true, 'is_admin' => false]))
             ->put('/admin/settings', $data)->assertForbidden();
         $this->actingAs(User::factory()->create(['is_active' => true, 'is_admin' => true]))
-            ->put('/admin/settings', $data)->assertSessionHasErrors(['pricing_card', 'pricing_ribbon', 'pricing_chocolate']);
-        $this->assertDatabaseMissing('settings', ['key' => 'pricing_card']);
+            ->put('/admin/settings', $data)->assertSessionHasErrors(['pricing_tiers.0.price', 'pricing_ribbon', 'pricing_chocolate']);
+        $this->assertDatabaseMissing('settings', ['key' => 'pricing_tiers']);
     }
 
     public function test_unconfigured_prices_are_null_and_social_metadata_is_server_rendered(): void
@@ -72,5 +74,57 @@ class PricingAndBrandingTest extends TestCase
         $this->get('/brand/preview.png')->assertOk()->assertHeader('Content-Type', 'image/png');
         $this->get('/brand/favicon.png')->assertOk();
         $this->get('/brand/unknown.png')->assertNotFound();
+    }
+
+    public function test_tiers_are_sorted_and_drive_the_minimum_and_available_quantity_presets(): void
+    {
+        $this->actingAs(User::factory()->create(['is_active' => true, 'is_admin' => true]));
+        $this->put('/admin/settings', [
+            'whatsapp_number' => '201000000000', 'whatsapp_message' => 'مرحباً',
+            'pricing_tiers' => [['min' => 100, 'max' => 200, 'price' => '2.00'], ['min' => 75, 'max' => 100, 'price' => '3.00']],
+        ])->assertSessionHasNoErrors();
+        $this->get('/')->assertOk()->assertViewHas('pricing', fn ($pricing) => $pricing['minimumQuantity'] === 75 && $pricing['tiers'][1]['unitCents'] === 200)
+            ->assertSee('min="75"', false)->assertDontSee('name="quantity_preset" value="50"', false)
+            ->assertDontSee('id="pricing-quantity" type="number" min="75" max=', false);
+        $this->get('/admin/settings')->assertOk()->assertSee('name="pricing_tiers[0][min]"', false)->assertSee('name="pricing_tiers[1][price]"', false);
+    }
+
+    public function test_overlaps_gaps_reversed_ranges_and_incomplete_rows_do_not_replace_saved_tiers(): void
+    {
+        $this->actingAs(User::factory()->create(['is_active' => true, 'is_admin' => true]));
+        $original = '[{"min":30,"max":100,"price":"3.00"}]';
+        Setting::create(['key' => 'pricing_tiers', 'value' => $original]);
+        foreach ([
+            [['min' => 30, 'max' => 60, 'price' => 3], ['min' => 50, 'max' => 100, 'price' => 2]],
+            [['min' => 30, 'max' => 50, 'price' => 3], ['min' => 55, 'max' => 100, 'price' => 2]],
+            [['min' => 50, 'max' => 30, 'price' => 3]],
+            [['min' => 30, 'max' => 50, 'price' => 3], ['min' => 30, 'max' => 100, 'price' => 2]],
+            [['min' => 30, 'max' => 50]],
+        ] as $tiers) {
+            $this->put('/admin/settings', ['whatsapp_number' => '201000000000', 'whatsapp_message' => 'مرحباً', 'pricing_tiers' => $tiers])->assertSessionHasErrors();
+            $this->assertSame($original, Setting::where('key', 'pricing_tiers')->value('value'));
+        }
+    }
+
+    public function test_shipping_rates_can_be_added_edited_and_cleared_and_are_shown_below_the_subtotal(): void
+    {
+        $this->actingAs(User::factory()->create(['is_active' => true, 'is_admin' => true]));
+        $data = ['whatsapp_number' => '201000000000', 'whatsapp_message' => 'مرحباً'];
+        $this->put('/admin/settings', $data + ['shipping_rates' => [
+            ['label' => 'القاهرة', 'price' => '50'], ['label' => 'مدن أخرى', 'price' => '60'], ['label' => '', 'price' => '70'],
+        ]])->assertSessionHasNoErrors();
+        $this->get('/')->assertOk()->assertSee('والشحن حسب المنطقة')->assertSee('إجمالي بدون الشحن')->assertSee('القاهرة')
+            ->assertSee('50.00 ج.م.')->assertSee('70.00 ج.م.')
+            ->assertViewHas('pricing', fn ($pricing) => array_column($pricing['shippingRates'], 'cents') === [5000, 6000, 7000]);
+        $this->put('/admin/settings', $data + ['shipping_rates_present' => '1'])->assertSessionHasNoErrors();
+        $this->get('/')->assertViewHas('pricing', fn ($pricing) => $pricing['shippingRates'] === []);
+    }
+
+    public function test_previous_card_price_remains_available_until_the_first_tiers_save(): void
+    {
+        Setting::create(['key' => 'pricing_card', 'value' => '2.50']);
+        $this->get('/')->assertOk()->assertViewHas('pricing', fn ($pricing) => $pricing['tiers'][0]['unitCents'] === 250);
+        Setting::create(['key' => 'pricing_tiers', 'value' => '[]']);
+        $this->get('/')->assertViewHas('pricing', fn ($pricing) => $pricing['tiers'] === []);
     }
 }

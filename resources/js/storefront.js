@@ -55,15 +55,27 @@ const revealObserver = 'IntersectionObserver' in window ? new IntersectionObserv
     });
 }, { threshold: 0.06, rootMargin: '0px 0px -24px 0px' }) : null;
 
-const track = (event, value = null) => {
+const occasionHeading = document.querySelector('.occasion-heading');
+if (occasionHeading && revealObserver && !reducedMotion.matches) {
+    occasionHeading.classList.add('heading-reveal');
+    revealObserver.observe(occasionHeading);
+}
+
+// Start visitor tracking separately so the public HTML can be cached safely.
+const sessionReady = fetch(document.body.dataset.sessionUrl, {
+    credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' },
+}).then(response => response.ok ? response.json() : null).then(data => data?.csrf_token).catch(() => null);
+
+const track = async (event, value = null) => {
+    const token = await sessionReady;
+    if (!token) return;
     fetch(document.body.dataset.trackUrl, {
         method: "POST",
         keepalive: true,
         headers: {
             "Content-Type": "application/json",
             Accept: "application/json",
-            "X-CSRF-TOKEN": document.querySelector('meta[name="csrf-token"]')
-                .content,
+            "X-CSRF-TOKEN": token,
         },
         body: JSON.stringify({
             event,
@@ -124,7 +136,7 @@ function observeDesigns() {
             card.dataset.observed = "true";
             if (imageObserver) imageObserver.observe(card);
             else loadDesignImage(card);
-            if (revealObserver && !reducedMotion.matches) {
+            if (revealObserver && !reducedMotion.matches && !card.querySelector('img[fetchpriority="high"]')) {
                 card.classList.add('reveal-design');
                 revealObserver.observe(card);
             }
@@ -149,7 +161,10 @@ async function loadMore(manual = false) {
     let observeNextPage = false;
     status.textContent = "";
     try {
-        const response = await fetch(more.href, {
+        const pageUrl = new URL(more.href);
+        const catalogUrl = new URL(document.body.dataset.catalogUrl);
+        catalogUrl.search = pageUrl.search;
+        const response = await fetch(catalogUrl, {
             headers: {
                 "X-Requested-With": "XMLHttpRequest",
                 Accept: "application/json",

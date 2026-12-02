@@ -94,7 +94,8 @@ class StorefrontTest extends TestCase
             $design->media()->create(['path' => 'designs/'.$i.'.webp', 'disk' => 'public', 'file_name' => $i.'.webp', 'size' => 100, 'collection_name' => 'designs']);
         }
         $first = $this->get('/')->assertOk()->assertViewHas('designs', fn ($designs) => $designs->count() === 3 && $designs->total() === 8);
-        $this->assertSame(3, substr_count($first->getContent(), 'class="design-image" data-src='));
+        $this->assertSame(2, substr_count($first->getContent(), 'class="design-image" data-src='));
+        $this->assertStringContainsString('loading="eager" fetchpriority="high"', $first->getContent());
         $this->assertStringContainsString('<noscript><img src=', $first->getContent());
         $this->assertDoesNotMatchRegularExpression('/<img class="design-image"[^>]*\ssrc=/', $first->getContent());
 

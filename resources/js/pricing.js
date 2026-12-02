@@ -1,7 +1,17 @@
 // Money stays in integer piastres so quantities do not accumulate rounding errors.
-export function calculateQuote(selection, prices) {
+export function calculateQuote(selection, config) {
     const quantity = Number(selection.quantity);
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100000) return null;
+    const minimum = config.minimumQuantity ?? 1;
+    if (!Number.isSafeInteger(quantity) || quantity < minimum) return null;
+    const tiers = config.tiers ?? [];
+    // A shared endpoint belongs to the tier starting at that quantity: 30–50 / 50–100 -> 50 uses the second tier.
+    let tier = null;
+    for (const candidate of tiers) {
+        if (quantity >= candidate.min && quantity <= candidate.max) tier = candidate;
+    }
+    const lastTier = tiers.at(-1);
+    if (lastTier && quantity > lastTier.max) tier = lastTier;
+    const prices = { ...config.prices, card: tier?.unitCents ?? null };
 
     const components = ['card'];
     if (selection.ribbon) components.push('ribbon');
@@ -14,9 +24,11 @@ export function calculateQuote(selection, prices) {
         return { key, unitCents, totalCents: unitCents === null ? null : unitCents * quantity };
     });
     const missingPrices = items.filter((item) => item.unitCents === null).map((item) => item.key);
+    if (items.some(item => item.totalCents !== null && !Number.isSafeInteger(item.totalCents))) return null;
     const unitCents = missingPrices.length ? null : items.reduce((total, item) => total + item.unitCents, 0);
+    if (unitCents !== null && !Number.isSafeInteger(unitCents * quantity)) return null;
 
-    return { quantity, items, missingPrices, unitCents, totalCents: unitCents === null ? null : unitCents * quantity };
+    return { quantity, tier, items, missingPrices, unitCents, totalCents: unitCents === null ? null : unitCents * quantity };
 }
 
 export function setupPricing() {
@@ -49,7 +61,7 @@ export function setupPricing() {
             ribbon: form.elements.ribbon.checked,
             chocolate: chocolate.checked,
             sticker: sticker.checked,
-        }, config.prices);
+        }, config);
 
         quantityInput.setAttribute('aria-invalid', String(!quote));
         form.querySelector('#quantity-error').hidden = Boolean(quote);
@@ -72,8 +84,11 @@ export function setupPricing() {
         dialog.querySelector('#receipt-quantity').textContent = quote ? `${quote.quantity} كارت` : '—';
         dialog.querySelector('#receipt-unit').textContent = quote ? money(quote.unitCents) : '—';
         dialog.querySelector('#receipt-total').textContent = quote ? money(quote.totalCents) : '—';
+        dialog.querySelector('#receipt-tier').textContent = quote?.tier
+            ? `سعر شريحة ${quote.tier.min}–${quote.tier.max} كارت${quote.quantity > quote.tier.max ? '، ويستمر للكميات الأكبر' : ''}`
+            : '';
         dialog.querySelector('#pricing-note').textContent = !quote
-            ? 'اكتب كمية صحيحة عشان نحسب السعر.'
+            ? `أقل كمية للطلب ${config.minimumQuantity} كارت. اكتب عدد صحيح عشان نحسب السعر.`
             : quote.missingPrices.length
                 ? 'بعض الأسعار لسه ما اتحددتش. تواصل معانا لتأكيد التسعيرة.'
                 : 'الأسعار بالجنيه المصري، ولا تشمل الشحن.';
@@ -86,7 +101,8 @@ export function setupPricing() {
                 `النوع: ${chocolate.checked ? 'كارت بشوكولاتة' : 'كارت فارغ'}`,
                 ...quote.items.map((item) => `${labels[item.key]}: ${money(item.unitCents)} / قطعة`),
                 `الإجمالي: ${quote.totalCents === null ? 'بانتظار تأكيد التسعير' : money(quote.totalCents)}`,
-                'بدون الشحن',
+                'الإجمالي بدون الشحن — الشحن حسب المنطقة',
+                ...(config.shippingRates ?? []).map((rate, index) => `${rate.label || `مجموعة مناطق ${index + 1}`}: ${money(rate.cents)}`),
                 window.location.origin + window.location.pathname,
             ].join('\n');
             order.href = `https://wa.me/${dialog.dataset.whatsapp}?text=${encodeURIComponent(message)}`;

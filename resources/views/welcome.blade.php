@@ -8,7 +8,6 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="description" content="اختار تصميم مناسبتك واطلبه مباشرة على واتساب. دعوات زفاف وخطوبة وكتب كتاب وتخرج وتهنئة، بتفاصيل على ذوقك.">
     <meta name="theme-color" content="#352b49">
     <title>Designs | فرحتك تبدأ بتصميم · 2027</title>
@@ -29,25 +28,24 @@
     <meta name="twitter:title" content="لكل فرحة، تصميم | Designs">
     <meta name="twitter:description" content="خلّي الدعوة بداية الحكاية. اختار تصميمك واحسب سعر توزيعاتك.">
     <meta name="twitter:image" content="{{ route('brand.image', ['variant' => 'preview', 'v' => $brandVersion]) }}">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+    <link rel="preload" href="{{ asset('fonts/tajawal-regular.woff2') }}" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="{{ asset('fonts/tajawal-bold.woff2') }}" as="font" type="font/woff2" crossorigin>
     @vite(['resources/css/storefront.css', 'resources/js/storefront.js'])
 </head>
-<body data-track-url="{{ route('track') }}">
+<body data-track-url="{{ route('track') }}" data-session-url="{{ route('storefront.session') }}" data-catalog-url="{{ route('catalog.cards') }}">
     <a class="skip-link" href="#designs">انتقل للتصاميم</a>
     <div class="celebration-layer" aria-hidden="true"></div>
     <header class="site-header">
         <nav class="shell header-inner" aria-label="التنقل الرئيسي">
             <a class="logo" href="{{ route('home') }}" aria-label="Designs - الرئيسية">
                 @if(!empty($settings['site_logo']))
-                    <img src="{{ asset('storage/'.$settings['site_logo']) }}" alt="Designs" width="130" height="44">
+                    <img src="{{ route('brand.logo', ['v' => $brandVersion]) }}" alt="Designs" width="260" height="148" decoding="async">
                 @else
                     <span class="wordmark" lang="en">Designs<span aria-hidden="true">✳</span></span>
                 @endif
             </a>
             <div class="header-links"><a href="#designs">التصاميم</a><a href="#how-it-works">إزاي أطلب؟</a></div>
-            <a class="button button-dark header-order" href="{{ $contactUrl }}" @if($contactUrl !== '#contact') target="_blank" rel="noopener noreferrer" @endif data-order>تصميم مخصوص <span aria-hidden="true">↗</span></a>
+            <a class="button button-dark header-order" href="{{ $contactUrl }}" @if($contactUrl !== '#contact') target="_blank" rel="noopener noreferrer" @endif data-order>اطلب الآن <span aria-hidden="true">↗</span></a>
         </nav>
     </header>
     <main>
@@ -67,16 +65,7 @@
             </div>
         </section>
         <section id="designs" class="shell catalog" aria-labelledby="designs-heading">
-            <div class="section-heading"><div><p class="eyebrow">تصفّح واطلب مباشرة</p><h2 id="designs-heading">تصميم يليق <span>بمناسبتك</span></h2></div><span class="result-count">{{ $designs->total() }} تصميم</span></div>
-            <form class="search-form" action="{{ route('home') }}#designs" method="GET" role="search">
-                <label class="sr-only" for="design-search">ابحث عن تصميم أو مناسبة</label>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
-                <input id="design-search" type="search" name="q" value="{{ $search }}" placeholder="ابحث باسم التصميم أو رقمه" maxlength="100" autocomplete="off">
-                <button type="submit">بحث</button>
-            </form>
-            @if($search !== '')
-                <nav class="occasion-filters" aria-label="نتائج البحث"><a class="filter-chip" href="{{ route('home') }}#designs">كل التصاميم · مسح البحث ×</a></nav>
-            @endif
+            <div class="section-heading"><div><p class="eyebrow">تصفّح واطلب مباشرة</p><h2 id="designs-heading" class="occasion-heading">تصميم يليق <span>بمناسبتك</span><svg viewBox="0 0 40 40" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m20 3 4 13 13 4-13 4-4 13-4-13L3 20l13-4 4-13Z"/></svg></h2></div><span class="result-count">{{ $designs->total() }} تصميم</span></div>
             <div id="designs-grid" class="design-grid" aria-busy="false">@include('partials.design-cards')</div>
             <div class="load-more-area">
                 @if($designs->hasMorePages())

@@ -4,10 +4,45 @@ namespace App\Http\Controllers;
 
 use App\Models\Setting;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 
 class BrandImageController extends Controller
 {
+    public function logo(Request $request)
+    {
+        $logoPath = Setting::where('key', 'site_logo')->value('value');
+        $disk = Storage::disk('public');
+        $source = $logoPath && $disk->exists($logoPath) ? $disk->get($logoPath) : '';
+        $bytes = Cache::remember('storefront-logo-webp-'.hash('sha256', $source), 86400, function () use ($source) {
+            $image = imagecreatetruecolor(260, 148);
+            imagealphablending($image, false);
+            imagesavealpha($image, true);
+            imagefill($image, 0, 0, imagecolorallocatealpha($image, 255, 255, 255, 127));
+            $logo = $source !== '' ? @imagecreatefromstring($source) : false;
+            if ($logo) {
+                $scale = min(260 / imagesx($logo), 148 / imagesy($logo));
+                $width = max(1, (int) round(imagesx($logo) * $scale));
+                $height = max(1, (int) round(imagesy($logo) * $scale));
+                imagecopyresampled($image, $logo, (int) ((260 - $width) / 2), (int) ((148 - $height) / 2), 0, 0, $width, $height, imagesx($logo), imagesy($logo));
+                imagedestroy($logo);
+            } else {
+                imagestring($image, 5, 98, 66, 'Designs', imagecolorallocatealpha($image, 53, 43, 73, 0));
+            }
+            ob_start();
+            imagewebp($image, null, 82);
+            $bytes = ob_get_clean();
+            imagedestroy($image);
+
+            return $bytes;
+        });
+        $response = response($bytes, 200, ['Content-Type' => 'image/webp', 'Cache-Control' => 'public, max-age=86400']);
+        $response->setEtag(hash('sha256', $bytes));
+        $response->isNotModified($request);
+
+        return $response;
+    }
+
     public function __invoke(Request $request, string $variant)
     {
         $logoPath = Setting::where('key', 'site_logo')->value('value');

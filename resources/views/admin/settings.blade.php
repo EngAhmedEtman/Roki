@@ -77,9 +77,25 @@
         </div>
 
         <h2 class="text-lg font-bold text-slate-800 mb-2 pb-2 border-b border-slate-100">تسعير الكروت والتوزيعات</h2>
-        <p class="text-sm text-slate-500 mb-5">الأسعار بالجنيه المصري للقطعة الواحدة. الإجمالي = (الكارت + الإضافات المختارة) × الكمية. اترك السعر فارغاً لو لم يتحدد بعد، واكتب 0 لو الإضافة مجانية.</p>
+        <p class="text-sm text-slate-500 mb-5">حدد بداية ونهاية كل شريحة، وسعر الكارت الواحد فيها بالجنيه المصري. أقل كمية هي بداية أول شريحة، وأي كمية أكبر من آخر شريحة تأخذ سعرها.</p>
+        @php
+            $tierRows = old('pricing_tiers', old('pricing_tiers_present') ? [] : \App\Support\FavorPricing::storedTiers($settings->toArray()));
+            $shippingRows = old('shipping_rates', old('shipping_rates_present') ? [] : (json_decode($settings['shipping_rates'] ?? '[]', true) ?: []));
+        @endphp
+        <input type="hidden" name="pricing_tiers_present" value="1">
+        <div class="settings-price-section" data-price-collection="pricing_tiers" data-row-prefix="tier" data-row-limit="100">
+            <h3>شرائح سعر الكارت</h3>
+            <p class="settings-price-help">مثال: 30 إلى 50، ثم 50 إلى 100. لو الكمية 50 يُطبّق سعر الشريحة التي تبدأ من 50. خلي الشرائح متصلة، وممكن تبدأ التالية بعد نهاية السابقة بواحد.</p>
+            <div data-settings-rows>@foreach($tierRows as $index => $tier)@include('partials.pricing-tier-row', compact('index', 'tier'))@endforeach</div>
+            <p class="settings-empty-rows" data-empty-rows @if(count($tierRows)) hidden @endif>لم تضف شرائح بعد. اضغط إضافة شريحة وحدد الكميات والأسعار.</p>
+            @error('pricing_tiers')<p class="field-error">{{ $message }}</p>@enderror
+            <button type="button" class="add-price-row" data-add-row>+ إضافة شريحة سعر</button>
+            <template data-row-template>@include('partials.pricing-tier-row', ['index' => '__INDEX__', 'tier' => []])</template>
+        </div>
+        <h3 class="text-sm font-bold text-slate-700 mb-3">إضافات بسعر ثابت للقطعة</h3>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
             @foreach(\App\Support\FavorPricing::COMPONENTS as $component => $label)
+                @continue($component === 'card')
                 @php($priceKey = 'pricing_'.$component)
                 <div>
                     <label for="{{ $priceKey }}" class="block text-sm font-bold text-slate-700 mb-1.5">{{ $label }} / قطعة</label>
@@ -88,6 +104,17 @@
                     @error($priceKey) <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                 </div>
             @endforeach
+        </div>
+
+        <input type="hidden" name="shipping_rates_present" value="1">
+        <div class="settings-price-section" data-price-collection="shipping_rates" data-row-prefix="shipping" data-row-limit="20">
+            <h3>أسعار الشحن حسب المنطقة</h3>
+            <p class="settings-price-help">أضف سعرين أو ثلاثة أو أكثر، وممكن تكتب المناطق التابعة لكل سعر. تظهر للعميل أسفل التسعيرة مع أقل وأعلى تكلفة، ولا تضاف تلقائياً لإجمالي الكروت.</p>
+            <div data-settings-rows>@foreach($shippingRows as $index => $rate)@include('partials.shipping-rate-row', compact('index', 'rate'))@endforeach</div>
+            <p class="settings-empty-rows" data-empty-rows @if(count($shippingRows)) hidden @endif>لا توجد أسعار شحن محددة بعد.</p>
+            @error('shipping_rates')<p class="field-error">{{ $message }}</p>@enderror
+            <button type="button" class="add-price-row" data-add-row>+ إضافة سعر شحن</button>
+            <template data-row-template>@include('partials.shipping-rate-row', ['index' => '__INDEX__', 'rate' => []])</template>
         </div>
 
         <!-- القسم الثالث: السوشيال ميديا -->
@@ -143,3 +170,55 @@
     </form>
 </div>
 @endsection
+
+@push('scripts')
+<style>
+    .settings-price-section { padding:20px; margin-bottom:28px; border:1px solid #e2e8f0; border-radius:16px; background:#faf9fd; }
+    .settings-price-section h3 { font-size:16px; font-weight:700; margin-bottom:8px; }
+    .settings-price-help,.settings-empty-rows { color:#64748b; font-size:13px; line-height:1.9; margin-bottom:16px; }
+    .settings-price-row { display:grid; grid-template-columns:1fr 1fr 1.2fr auto; gap:12px; align-items:start; padding:14px 0; border-bottom:1px solid #e2e8f0; }
+    .settings-price-row label { display:block; margin-bottom:7px; font-size:12px; font-weight:700; }
+    .settings-price-row input { width:100%; min-height:44px; padding:8px 10px; border:1px solid #cbd5e1; border-radius:9px; background:white; font-size:14px; }
+    .shipping-rate-row { grid-template-columns:1.6fr 1fr auto; }
+    .remove-price-row { margin-top:25px; min-height:44px; padding:8px 10px; color:#b42318; border:1px solid #fecaca; border-radius:9px; background:#fff7f7; font-size:12px; }
+    .add-price-row { margin-top:16px; min-height:44px; padding:10px 16px; border:1px solid #c4b5d4; border-radius:10px; color:#514064; background:white; font-size:13px; font-weight:700; }
+    .add-price-row:disabled { opacity:.5; cursor:not-allowed; }
+    @media(max-width:640px) { .settings-price-section{padding:14px;} .settings-price-row,.shipping-rate-row{grid-template-columns:1fr 1fr;} .remove-price-row{margin-top:25px;} }
+</style>
+<script>
+    document.querySelectorAll('[data-price-collection]').forEach(section => {
+        const rows = section.querySelector('[data-settings-rows]');
+        const add = section.querySelector('[data-add-row]');
+        function syncRows() {
+            const allRows = rows.querySelectorAll('[data-settings-row]');
+            allRows.forEach((row, index) => {
+                row.querySelectorAll('[data-row-field]').forEach(input => {
+                    const field = input.dataset.rowField;
+                    input.name = `${section.dataset.priceCollection}[${index}][${field}]`;
+                    input.id = `${section.dataset.rowPrefix}-${index}-${field}`;
+                    row.querySelector(`[data-row-label="${field}"]`).htmlFor = input.id;
+                });
+            });
+            section.querySelector('[data-empty-rows]').hidden = allRows.length > 0;
+            add.disabled = allRows.length >= Number(section.dataset.rowLimit);
+        }
+        add.addEventListener('click', () => {
+            const previous = rows.lastElementChild;
+            const row = section.querySelector('[data-row-template]').content.cloneNode(true);
+            if (section.dataset.priceCollection === 'pricing_tiers' && previous) {
+                row.querySelector('[data-row-field="min"]').value = previous.querySelector('[data-row-field="max"]').value;
+            }
+            rows.append(row);
+            syncRows();
+            rows.lastElementChild.querySelector('input').focus();
+        });
+        rows.addEventListener('click', event => {
+            if (!event.target.closest('[data-remove-row]')) return;
+            event.target.closest('[data-settings-row]').remove();
+            syncRows();
+            (rows.lastElementChild?.querySelector('input') ?? add).focus();
+        });
+        syncRows();
+    });
+</script>
+@endpush
