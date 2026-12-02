@@ -2,14 +2,18 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Design;
 use App\Http\Requests\DesignRequest;
-use App\Services\DesignService;
+use App\Models\Design;
 use App\Repositories\DesignRepository;
+use App\Services\DesignService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class DesignController extends Controller
 {
     protected $designService;
+
     protected $designRepository;
 
     public function __construct(DesignService $designService, DesignRepository $designRepository)
@@ -28,6 +32,48 @@ class DesignController extends Controller
     public function create()
     {
         return view('admin.designs.create');
+    }
+
+    public function order()
+    {
+        $designs = Design::with('media')->ordered()->get();
+        $orderVersion = $this->orderVersion($designs);
+
+        return view('admin.designs.order', compact('designs', 'orderVersion'));
+    }
+
+    public function updateOrder(Request $request)
+    {
+        $validated = $request->validate([
+            'order' => ['required', 'array', 'min:1'],
+            'order.*' => ['required', 'integer', 'distinct'],
+            'version' => ['required', 'string', 'size:64'],
+        ]);
+
+        DB::transaction(function () use ($validated) {
+            $designs = Design::ordered()->lockForUpdate()->get();
+            $ids = array_map('intval', $validated['order']);
+            $submitted = collect($ids)->sort()->values()->all();
+            $current = $designs->modelKeys();
+            sort($current);
+
+            if ($submitted !== $current || ! hash_equals($this->orderVersion($designs), $validated['version'])) {
+                throw ValidationException::withMessages([
+                    'order' => 'قائمة التصميمات اتغيّرت أثناء الترتيب. القائمة اتحدّثت؛ رتّبها واحفظ من جديد.',
+                ]);
+            }
+
+            foreach ($ids as $index => $id) {
+                Design::whereKey($id)->update(['sort_order' => $index + 1]);
+            }
+        });
+
+        return redirect()->route('admin.designs.order')->with('success', 'تم حفظ ترتيب ظهور التصميمات على الموقع.');
+    }
+
+    private function orderVersion($designs): string
+    {
+        return hash('sha256', $designs->map(fn ($design) => $design->id.':'.$design->sort_order)->implode(','));
     }
 
     public function store(DesignRequest $request)

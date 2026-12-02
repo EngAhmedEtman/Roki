@@ -31,6 +31,17 @@ export function calculateQuote(selection, config) {
     return { quantity, tier, items, missingPrices, unitCents, totalCents: unitCents === null ? null : unitCents * quantity };
 }
 
+export function getQuantityUpgrade(selection, config) {
+    const current = calculateQuote(selection, config);
+    if (!current || current.totalCents === null) return null;
+    const step = current.quantity < 100 ? 50 : current.quantity < 1000 ? 100 : 10 ** Math.max(2, Math.floor(Math.log10(current.quantity)) - 1);
+    const candidates = [50, 100, 200, 300, ...(config.tiers ?? []).flatMap(tier => [tier.min, tier.max]), (Math.floor(current.quantity / step) + 1) * step];
+    const quantity = [...new Set(candidates)].filter(value => value > current.quantity).sort((a, b) => a - b)[0];
+    const upgraded = calculateQuote({ ...selection, quantity }, config);
+    if (!upgraded || upgraded.totalCents === null) return null;
+    return { quantity, extraQuantity: quantity - current.quantity, differenceCents: upgraded.totalCents - current.totalCents, totalCents: upgraded.totalCents, cheaperUnit: upgraded.unitCents < current.unitCents };
+}
+
 export function setupPricing() {
     const dialog = document.querySelector('#pricing-dialog');
     if (!dialog) return;
@@ -56,12 +67,26 @@ export function setupPricing() {
         dialog.querySelector('#sticker-hint').textContent = chocolate.checked
             ? 'استيكر مخصص على غلاف الشوكولاتة'
             : 'اختار الشوكولاتة الأول عشان تضيف الاستيكر';
-        const quote = calculateQuote({
+        const selection = {
             quantity: custom ? quantityInput.value : preset,
             ribbon: form.elements.ribbon.checked,
             chocolate: chocolate.checked,
             sticker: sticker.checked,
-        }, config);
+        };
+        const quote = calculateQuote(selection, config);
+        const upgrade = getQuantityUpgrade(selection, config);
+        const upgradePanel = dialog.querySelector('#quantity-upgrade');
+        upgradePanel.hidden = !upgrade;
+        if (upgrade) {
+            dialog.querySelector('#quantity-upgrade-text').textContent = upgrade.differenceCents > 0
+                ? `زوّد ${money(upgrade.differenceCents)} وخد ${upgrade.extraQuantity} كارت زيادة${upgrade.cheaperUnit ? '، بسعر أقل للكارت الواحد' : ''}.`
+                : upgrade.differenceCents === 0
+                    ? `خد ${upgrade.extraQuantity} كارت زيادة بنفس الإجمالي!`
+                    : `خد ${upgrade.extraQuantity} كارت زيادة ووفّر ${money(-upgrade.differenceCents)} من الإجمالي!`;
+            const upgradeButton = dialog.querySelector('#quantity-upgrade-button');
+            upgradeButton.textContent = `خلّيهم ${upgrade.quantity}`;
+            upgradeButton.dataset.quantity = upgrade.quantity;
+        }
 
         quantityInput.setAttribute('aria-invalid', String(!quote));
         form.querySelector('#quantity-error').hidden = Boolean(quote);
@@ -84,6 +109,8 @@ export function setupPricing() {
         dialog.querySelector('#receipt-quantity').textContent = quote ? `${quote.quantity} كارت` : '—';
         dialog.querySelector('#receipt-unit').textContent = quote ? money(quote.unitCents) : '—';
         dialog.querySelector('#receipt-total').textContent = quote ? money(quote.totalCents) : '—';
+        dialog.querySelector('#pricing-footer-total').textContent = quote ? money(quote.totalCents) : '—';
+        dialog.querySelector('#pricing-footer-quantity').textContent = quote ? `${quote.quantity} كارت` : '';
         dialog.querySelector('#receipt-tier').textContent = quote?.tier
             ? `سعر شريحة ${quote.tier.min}–${quote.tier.max} كارت${quote.quantity > quote.tier.max ? '، ويستمر للكميات الأكبر' : ''}`
             : '';
@@ -110,6 +137,13 @@ export function setupPricing() {
     }
 
     form.addEventListener('submit', (event) => event.preventDefault());
+    dialog.querySelector('#quantity-upgrade-button').addEventListener('click', event => {
+        const quantity = event.currentTarget.dataset.quantity;
+        const preset = [...form.querySelectorAll('[name="quantity_preset"]')].find(input => input.value === quantity);
+        form.elements.quantity_preset.value = preset ? quantity : 'custom';
+        quantityInput.value = quantity;
+        update();
+    });
     form.addEventListener('input', update);
     form.addEventListener('change', (event) => {
         if (event.target.name === 'card_type') chocolate.checked = event.target.value === 'chocolate';
@@ -123,12 +157,24 @@ export function setupPricing() {
     });
     document.querySelectorAll('[data-open-pricing]').forEach((button) => {
         button.addEventListener('click', () => {
+            document.querySelector('.floating-pricing')?.classList.add('prompt-dismissed');
+            try { sessionStorage.setItem('pricing-discovered', '1'); } catch {}
             opener = button;
             update();
             dialog.showModal();
             document.body.classList.add('pricing-is-open');
         });
     });
+    const floatingPricing = document.querySelector('.floating-pricing');
+    try {
+        if (sessionStorage.getItem('pricing-discovered')) floatingPricing?.classList.add('prompt-dismissed');
+        if (!sessionStorage.getItem('pricing-invited')) {
+            sessionStorage.setItem('pricing-invited', '1');
+            setTimeout(() => {
+                if (!dialog.open && !floatingPricing?.classList.contains('prompt-dismissed')) floatingPricing?.classList.add('is-inviting');
+            }, 2500);
+        }
+    } catch {}
     dialog.querySelector('[data-close-pricing]').addEventListener('click', () => dialog.close());
     dialog.addEventListener('click', (event) => {
         if (event.target !== dialog) return;

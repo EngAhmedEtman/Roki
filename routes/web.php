@@ -23,6 +23,7 @@ Route::withoutMiddleware([
     Route::get('/', HomeController::class)->name('home');
     Route::get('/catalog/cards', HomeController::class)->name('catalog.cards');
     Route::get('/brand/logo.webp', [BrandImageController::class, 'logo'])->name('brand.logo');
+    Route::get('/brand/preview.jpg', [BrandImageController::class, 'preview'])->name('brand.preview');
     Route::get('/brand/{variant}.png', BrandImageController::class)->whereIn('variant', ['preview', 'favicon'])->name('brand.image');
 });
 Route::get('/storefront/session', StorefrontSessionController::class)->middleware('throttle:60,1')->name('storefront.session');
@@ -36,6 +37,8 @@ Route::middleware(['auth', 'active', 'admin'])->prefix('admin')->name('admin.')-
     Route::get('/', [AdminController::class, 'index'])->name('dashboard');
 
     // Designs
+    Route::get('designs/order', [DesignController::class, 'order'])->name('designs.order');
+    Route::put('designs/order', [DesignController::class, 'updateOrder'])->name('designs.order.update');
     Route::resource('designs', DesignController::class);
 
     Route::prefix('print-studio')->name('print-studio.')->group(function () {

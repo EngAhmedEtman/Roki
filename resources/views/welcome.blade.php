@@ -19,15 +19,15 @@
     <meta property="og:title" content="لكل فرحة، تصميم | Designs">
     <meta property="og:description" content="ألف مبروك، خلّي الدعوة بداية الحكاية. اختار اللي يشبه فرحتك، واحسب سعر توزيعاتك واطلبها على واتساب.">
     <meta property="og:url" content="{{ route('home') }}">
-    <meta property="og:image" content="{{ route('brand.image', ['variant' => 'preview', 'v' => $brandVersion]) }}">
-    <meta property="og:image:type" content="image/png">
+    <meta property="og:image" content="{{ route('brand.preview', ['v' => $brandVersion.'-cards-v2']) }}">
+    <meta property="og:image:type" content="image/jpeg">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta property="og:image:alt" content="Designs — لكل فرحة، تصميم">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="لكل فرحة، تصميم | Designs">
     <meta name="twitter:description" content="خلّي الدعوة بداية الحكاية. اختار تصميمك واحسب سعر توزيعاتك.">
-    <meta name="twitter:image" content="{{ route('brand.image', ['variant' => 'preview', 'v' => $brandVersion]) }}">
+    <meta name="twitter:image" content="{{ route('brand.preview', ['v' => $brandVersion.'-cards-v2']) }}">
     <link rel="preload" href="{{ asset('fonts/tajawal-regular.woff2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="{{ asset('fonts/tajawal-bold.woff2') }}" as="font" type="font/woff2" crossorigin>
     @vite(['resources/css/storefront.css', 'resources/js/storefront.js'])
@@ -68,6 +68,7 @@
             <div class="section-heading"><div><p class="eyebrow">تصفّح واطلب مباشرة</p><h2 id="designs-heading" class="occasion-heading">تصميم يليق <span>بمناسبتك</span><svg viewBox="0 0 40 40" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m20 3 4 13 13 4-13 4-4 13-4-13L3 20l13-4 4-13Z"/></svg></h2></div><span class="result-count">{{ $designs->total() }} تصميم</span></div>
             <div id="designs-grid" class="design-grid" aria-busy="false">@include('partials.design-cards')</div>
             <div class="load-more-area">
+                <div id="catalog-loading" class="catalog-loading" hidden role="status"><div aria-hidden="true"></div><p>بنجهزلك تصاميم أكتر…</p></div>
                 @if($designs->hasMorePages())
                     <a id="load-more" class="button button-outline" href="{{ $designs->nextPageUrl() }}#designs">شوف تصاميم أكتر <span aria-hidden="true">↓</span></a>
                 @endif

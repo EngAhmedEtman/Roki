@@ -38,7 +38,7 @@ new class extends Component
         }
 
         return [
-            'designs' => $query->latest()->paginate(10)
+            'designs' => $query->ordered()->paginate(10)
         ];
     }
 };

@@ -4,14 +4,15 @@
     </a>
     <button class="floating-action floating-pricing" type="button" data-open-pricing aria-haspopup="dialog" aria-controls="pricing-dialog" aria-label="افتح حاسبة الأسعار">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 7h6M9 11h6M9 15h2m3 0h1"/></svg>
-        <span>الأسعار</span>
+        <span class="pricing-icon-label">الأسعار</span>
+        <span class="pricing-prompt" aria-hidden="true">احسب سعر طلبك <span>←</span></span>
     </button>
 </nav>
 
 <dialog id="pricing-dialog" class="pricing-dialog" aria-labelledby="pricing-heading" data-pricing-config="{{ json_encode($pricing, JSON_UNESCAPED_UNICODE) }}" data-whatsapp="{{ $waNumber }}">
     @php
         $minimumQuantity = $pricing['minimumQuantity'];
-        $quantityPresets = collect($pricing['tiers'] ? [$minimumQuantity, 50, 100, 200, 300] : [50, 100, 200, 300])->filter(fn ($quantity) => $quantity >= $minimumQuantity)->unique()->sort()->values();
+        $quantityPresets = collect([50, 100, 200, 300])->filter(fn ($quantity) => $quantity >= $minimumQuantity)->values();
         $defaultQuantity = $quantityPresets->first() ?? $minimumQuantity;
     @endphp
     <div class="pricing-header">
@@ -21,29 +22,30 @@
     <div class="pricing-layout">
         <form id="pricing-form" class="pricing-options" novalidate>
             <fieldset>
-                <legend><span class="option-step">١</span> محتاج كام كارت؟</legend>
+                <legend>محتاج كام كارت؟</legend>
                 <div class="quantity-presets">
                     @foreach($quantityPresets as $quantity)
                         <label class="quantity-choice"><input type="radio" name="quantity_preset" value="{{ $quantity }}" @checked($quantity === $defaultQuantity)><span>{{ $quantity }}</span></label>
                     @endforeach
-                    <label class="quantity-choice custom-choice"><input type="radio" name="quantity_preset" value="custom"><span>كمية تانية</span></label>
+                    <label class="quantity-choice custom-choice"><input type="radio" name="quantity_preset" value="custom" @checked($quantityPresets->isEmpty())><span>كمية تانية</span></label>
                 </div>
-                <div id="custom-quantity-field" class="custom-quantity" hidden>
+                <div id="custom-quantity-field" class="custom-quantity" @if($quantityPresets->isNotEmpty()) hidden @endif>
                     <label for="pricing-quantity">اكتب العدد اللي محتاجه</label>
-                    <input id="pricing-quantity" type="number" min="{{ $minimumQuantity }}" step="1" inputmode="numeric" value="{{ $defaultQuantity }}" aria-describedby="quantity-error quantity-hint" disabled>
+                    <input id="pricing-quantity" type="number" min="{{ $minimumQuantity }}" step="1" inputmode="numeric" value="{{ $defaultQuantity }}" aria-describedby="quantity-error quantity-hint" @disabled($quantityPresets->isNotEmpty())>
                     <p id="quantity-error" class="pricing-error" hidden>أقل كمية {{ $minimumQuantity }} كارت. اكتب عدد صحيح بدون كسور.</p>
                 </div>
                 @if($pricing['tiers'])<p id="quantity-hint" class="quantity-hint">أقل كمية {{ $minimumQuantity }} كارت، وأي كمية أكبر من آخر شريحة بنفس سعر الكارت فيها.</p>@endif
+                <div id="quantity-upgrade" class="quantity-upgrade" hidden><div><strong>كمّل فرحتك بكمية أوفر</strong><p id="quantity-upgrade-text"></p></div><button type="button" id="quantity-upgrade-button"></button></div>
             </fieldset>
             <fieldset>
-                <legend><span class="option-step">٢</span> تحب الكارت إزاي؟</legend>
+                <legend>تحب الكارت إزاي؟</legend>
                 <div class="card-type-options">
                     <label class="type-choice"><input type="radio" name="card_type" value="empty" checked><span><strong>كارت فارغ</strong><small>الكارت المطبوع من غير شوكولاتة</small></span></label>
                     <label class="type-choice"><input type="radio" name="card_type" value="chocolate"><span><strong>كارت بشوكولاتة</strong><small>توزيعة حلوة لفرحتك</small></span></label>
                 </div>
             </fieldset>
             <fieldset>
-                <legend><span class="option-step">٣</span> كمّل تفاصيل التوزيعة</legend>
+                <legend>كمّل تفاصيل التوزيعة</legend>
                 @foreach(\App\Support\FavorPricing::COMPONENTS as $component => $label)
                     @continue($component === 'card')
                     <label class="addon-choice" for="addon-{{ $component }}">
@@ -78,8 +80,8 @@
                 @endif
             </div>
             <p id="pricing-note" class="receipt-note">الأسعار بالجنيه المصري، ولا تشمل الشحن.</p>
-            <a id="pricing-order" class="button button-dark" href="{{ $contactUrl }}" @if($contactUrl !== '#contact') target="_blank" rel="noopener noreferrer" @endif data-order>اطلب التسعيرة على واتساب <span aria-hidden="true">↗</span></a>
         </aside>
     </div>
+    <div class="pricing-footer"><div class="pricing-footer-summary"><span>الإجمالي بدون الشحن</span><strong id="pricing-footer-total">—</strong><small id="pricing-footer-quantity"></small></div><a id="pricing-order" class="button button-dark" href="{{ $contactUrl }}" @if($contactUrl !== '#contact') target="_blank" rel="noopener noreferrer" @endif data-order>اطلب التسعيرة على واتساب <span aria-hidden="true">↗</span></a></div>
     <noscript><p class="receipt-note">فعّل JavaScript لاستخدام الحاسبة، أو تواصل معانا لمعرفة السعر.</p></noscript>
 </dialog>

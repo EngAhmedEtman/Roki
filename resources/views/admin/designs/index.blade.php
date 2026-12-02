@@ -8,7 +8,7 @@
 
 @section('content')
 <div x-data="{ isDrawerOpen: {{ $errors->any() ? 'true' : 'false' }} }">
-    <div class="flex justify-between items-center mb-6">
+    <div class="flex flex-wrap justify-between items-center gap-4 mb-6">
         <div>
             <h1 class="text-2xl font-bold text-slate-800">التصميمات</h1>
             <p class="text-slate-500 text-sm">إدارة تصاميم بطاقات المناسبات</p>
@@ -17,6 +17,10 @@
             <i data-lucide="plus" class="w-4 h-4"></i> إضافة تصميم
         </button>
     </div>
+
+    <a href="{{ route('admin.designs.order') }}" class="inline-flex items-center gap-2 bg-white border border-indigo-200 text-indigo-700 rounded-xl px-4 py-3 mb-5 font-bold text-sm hover:bg-indigo-50">
+        <i data-lucide="grip-vertical" class="w-5 h-5"></i> ترتيب الظهور بالسحب والإفلات
+    </a>
 
     <livewire:admin.designs-table />
 

@@ -9,6 +9,11 @@ use Illuminate\Support\Facades\Storage;
 
 class BrandImageController extends Controller
 {
+    public function preview(Request $request)
+    {
+        return $this->__invoke($request, 'preview');
+    }
+
     public function logo(Request $request)
     {
         $logoPath = Setting::where('key', 'site_logo')->value('value');
@@ -53,8 +58,13 @@ class BrandImageController extends Controller
         $height = $isPreview ? 630 : 180;
         $image = imagecreatetruecolor($width, $height);
         imagefill($image, 0, 0, imagecolorallocate($image, 255, 253, 249));
+        $previewArtwork = $isPreview && is_file(public_path('images/social-preview.png'))
+            ? @imagecreatefrompng(public_path('images/social-preview.png')) : false;
 
-        if ($isPreview) {
+        if ($previewArtwork) {
+            imagecopyresampled($image, $previewArtwork, 0, 0, 0, 0, 1200, 630, imagesx($previewArtwork), imagesy($previewArtwork));
+            imagedestroy($previewArtwork);
+        } elseif ($isPreview) {
             imagesetthickness($image, 3);
             imageellipse($image, 600, 315, 1080, 440, imagecolorallocate($image, 214, 200, 225));
             imageellipse($image, 600, 315, 960, 550, imagecolorallocate($image, 216, 201, 183));
@@ -62,29 +72,38 @@ class BrandImageController extends Controller
 
         $logo = $logoBytes !== '' ? @imagecreatefromstring($logoBytes) : false;
         if ($logo !== false) {
-            $maxWidth = $isPreview ? 660 : 156;
-            $maxHeight = $isPreview ? 360 : 156;
+            $maxWidth = $isPreview ? 270 : 156;
+            $maxHeight = $isPreview ? 100 : 156;
             $scale = min($maxWidth / imagesx($logo), $maxHeight / imagesy($logo));
             $logoWidth = max(1, (int) round(imagesx($logo) * $scale));
             $logoHeight = max(1, (int) round(imagesy($logo) * $scale));
-            imagecopyresampled($image, $logo, (int) (($width - $logoWidth) / 2), (int) (($height - $logoHeight) / 2), 0, 0, $logoWidth, $logoHeight, imagesx($logo), imagesy($logo));
+            $logoX = $isPreview ? 980 - (int) ($logoWidth / 2) : (int) (($width - $logoWidth) / 2);
+            $logoY = $isPreview ? 95 - (int) ($logoHeight / 2) : (int) (($height - $logoHeight) / 2);
+            imagecopyresampled($image, $logo, $logoX, $logoY, 0, 0, $logoWidth, $logoHeight, imagesx($logo), imagesy($logo));
             imagedestroy($logo);
         } else {
             $mark = imagecreatetruecolor(100, 60);
             imagefill($mark, 0, 0, imagecolorallocate($mark, 255, 253, 249));
             imagestring($mark, 5, 20, 22, 'Designs', imagecolorallocate($mark, 53, 43, 73));
-            $markWidth = $isPreview ? 520 : 160;
+            $markWidth = $isPreview ? 220 : 160;
             $markHeight = (int) ($markWidth * .6);
-            imagecopyresampled($image, $mark, (int) (($width - $markWidth) / 2), (int) (($height - $markHeight) / 2), 0, 0, $markWidth, $markHeight, 100, 60);
+            $markX = $isPreview ? 980 - (int) ($markWidth / 2) : (int) (($width - $markWidth) / 2);
+            $markY = $isPreview ? 95 - (int) ($markHeight / 2) : (int) (($height - $markHeight) / 2);
+            imagecopyresampled($image, $mark, $markX, $markY, 0, 0, $markWidth, $markHeight, 100, 60);
             imagedestroy($mark);
         }
 
         ob_start();
-        imagepng($image);
+        $isJpeg = $request->routeIs('brand.preview');
+        if ($isJpeg) {
+            imagejpeg($image, null, 88);
+        } else {
+            imagepng($image);
+        }
         $bytes = ob_get_clean();
         imagedestroy($image);
 
-        $response = response($bytes, 200, ['Content-Type' => 'image/png', 'Cache-Control' => 'public, max-age=3600']);
+        $response = response($bytes, 200, ['Content-Type' => $isJpeg ? 'image/jpeg' : 'image/png', 'Cache-Control' => 'public, max-age=3600']);
         $response->setEtag(hash('sha256', $bytes));
         $response->isNotModified($request);
 

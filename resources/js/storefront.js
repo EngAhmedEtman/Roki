@@ -96,6 +96,7 @@ function loadDesignImage(card) {
     if (!image) return;
     const visual = image.closest('.design-visual');
     visual.classList.add('is-image-loading');
+    image.loading = 'eager';
     image.onload = image.onerror = () => {
         visual.classList.remove('is-image-loading');
         image.classList.add('is-loaded');
@@ -112,7 +113,7 @@ const imageObserver = 'IntersectionObserver' in window ? new IntersectionObserve
         loadDesignImage(entry.target);
         imageObserver.unobserve(entry.target);
     });
-}, { rootMargin: '350px 0px' }) : null;
+}, { rootMargin: `${Math.max(1000, Math.round(window.innerHeight * 1.5))}px 0px` }) : null;
 
 const designObserver = new IntersectionObserver(
     (entries) => {
@@ -148,9 +149,44 @@ observeDesigns();
 const more = document.querySelector("#load-more");
 let moreObserver;
 let loadingMore = false;
+let prefetchedPage = null;
+const catalogLoading = document.querySelector('#catalog-loading');
+
+async function fetchCatalogPage(href) {
+    const pageUrl = new URL(href);
+    const catalogUrl = new URL(document.body.dataset.catalogUrl);
+    catalogUrl.search = pageUrl.search;
+    const response = await fetch(catalogUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' } });
+    if (!response.ok) throw new Error('Loading failed');
+    return response.json();
+}
+
+function prefetchNextPage() {
+    if (!more?.isConnected || loadingMore || navigator.connection?.saveData || prefetchedPage?.href === more.href) return;
+    const page = { href: more.href, promise: fetchCatalogPage(more.href) };
+    prefetchedPage = page;
+    page.promise.then(data => {
+        const template = document.createElement('template');
+        template.innerHTML = data.html;
+        const firstImage = template.content.querySelector('img[data-src]');
+        if (firstImage) {
+            const warmImage = new Image();
+            page.warmImage = warmImage;
+            warmImage.fetchPriority = 'low';
+            warmImage.src = firstImage.dataset.src;
+        }
+    }).catch(() => { if (prefetchedPage === page) prefetchedPage = null; });
+}
+
+function schedulePrefetch() {
+    if ('requestIdleCallback' in window) window.requestIdleCallback(prefetchNextPage, { timeout: 1200 });
+    else setTimeout(prefetchNextPage, 400);
+}
+
 async function loadMore(manual = false) {
     if (!more?.isConnected || loadingMore) return;
     loadingMore = true;
+    if (catalogLoading) catalogLoading.hidden = false;
     moreObserver?.unobserve(more);
     more.setAttribute("aria-disabled", "true");
     const label = more.textContent;
@@ -161,17 +197,8 @@ async function loadMore(manual = false) {
     let observeNextPage = false;
     status.textContent = "";
     try {
-        const pageUrl = new URL(more.href);
-        const catalogUrl = new URL(document.body.dataset.catalogUrl);
-        catalogUrl.search = pageUrl.search;
-        const response = await fetch(catalogUrl, {
-            headers: {
-                "X-Requested-With": "XMLHttpRequest",
-                Accept: "application/json",
-            },
-        });
-        if (!response.ok) throw new Error("Loading failed");
-        const data = await response.json();
+        const data = await (prefetchedPage?.href === more.href ? prefetchedPage.promise : fetchCatalogPage(more.href));
+        prefetchedPage = null;
         const count = grid.children.length;
         // The server renders escaped Blade markup for both initial and subsequent cards.
         grid.insertAdjacentHTML("beforeend", data.html);
@@ -195,9 +222,10 @@ async function loadMore(manual = false) {
         more.textContent = label;
         more.removeAttribute("aria-disabled");
         loadingMore = false;
+        if (catalogLoading) catalogLoading.hidden = true;
         grid.setAttribute('aria-busy', 'false');
         // On failure keep the manual retry link, avoiding an automatic retry loop.
-        if (observeNextPage) moreObserver?.observe(more);
+        if (observeNextPage) { moreObserver?.observe(more); schedulePrefetch(); }
     }
 }
 
@@ -210,9 +238,10 @@ if (more) {
         (entries) => {
             if (entries.some((entry) => entry.isIntersecting)) loadMore();
         },
-        { rootMargin: "250px 0px" },
+        { rootMargin: `${Math.max(1400, Math.round(window.innerHeight * 2))}px 0px` },
     ) : null;
     moreObserver?.observe(more);
+    schedulePrefetch();
 }
 
 const layer = document.querySelector(".celebration-layer");

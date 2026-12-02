@@ -38,7 +38,7 @@ class StorefrontTest extends TestCase
         preg_match('/href="(https:\/\/wa\.me\/[^\"]+)"/', $html, $match);
         $this->assertNotEmpty($match);
         parse_str(parse_url(html_entity_decode($match[1]), PHP_URL_QUERY), $query);
-        $loadedDesign = Design::oldest('id')->first();
+        $loadedDesign = Design::ordered()->skip(3)->first();
         $this->assertStringContainsString($loadedDesign->title, $query['text']);
         $this->assertStringContainsString('كود التصميم: '.$loadedDesign->id, $query['text']);
         $this->assertStringContainsString($loadedDesign->image_url, $query['text']);

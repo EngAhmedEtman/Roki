@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateQuote } from '../../resources/js/pricing.js';
+import { calculateQuote, getQuantityUpgrade } from '../../resources/js/pricing.js';
 
 const config = {
     prices: { ribbon: 50, chocolate: 350, sticker: 25 },
@@ -54,4 +54,20 @@ test('rejects amounts below the configured minimum and unsafe arithmetic', () =>
     for (const quantity of ['', 'abc', 0, -1, 1.5, 29, Infinity, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1]) {
         assert.equal(calculateQuote({ quantity }, config), null);
     }
+});
+
+test('80 cards suggest 100 using the actual discounted price and unchanged add-ons', () => {
+    const offer = getQuantityUpgrade({ quantity: 80 }, config);
+    assert.deepEqual(offer, { quantity: 100, extraQuantity: 20, differenceCents: 2000, totalCents: 20000, cheaperUnit: true });
+    const withChocolate = getQuantityUpgrade({ quantity: 80, chocolate: true }, config);
+    assert.equal(withChocolate.differenceCents, 9000);
+});
+
+test('quantity upgrades correctly handle the same total, lower totals and unknown prices', () => {
+    const sameTotal = { ...config, tiers: [{ min: 30, max: 100, unitCents: 250 }, { min: 100, max: 200, unitCents: 200 }] };
+    assert.equal(getQuantityUpgrade({ quantity: 80 }, sameTotal).differenceCents, 0);
+    const lowerTotal = { ...sameTotal, tiers: [{ min: 30, max: 100, unitCents: 300 }, { min: 100, max: 200, unitCents: 200 }] };
+    assert.equal(getQuantityUpgrade({ quantity: 80 }, lowerTotal).differenceCents, -4000);
+    assert.equal(getQuantityUpgrade({ quantity: 29 }, config), null);
+    assert.equal(getQuantityUpgrade({ quantity: 80 }, { prices: {}, tiers: [], minimumQuantity: 1 }), null);
 });

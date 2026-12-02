@@ -9,7 +9,7 @@ class DesignRepository
 {
     public function getAll()
     {
-        return Design::latest()->get();
+        return Design::ordered()->get();
     }
 
     public function countAll(): int
@@ -37,7 +37,7 @@ class DesignRepository
         return $design->update($data);
     }
 
-    public function delete(Design $design): bool|null
+    public function delete(Design $design): ?bool
     {
         return $design->delete();
     }

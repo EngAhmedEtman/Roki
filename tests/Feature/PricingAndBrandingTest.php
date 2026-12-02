@@ -47,7 +47,7 @@ class PricingAndBrandingTest extends TestCase
     {
         $response = $this->get('/');
         $response->assertOk()->assertSee('property="og:image"', false)->assertSee('name="twitter:card"', false)
-            ->assertSee('rel="icon"', false)->assertSee('brand/preview.png', false)->assertSee('id="pricing-dialog"', false)
+            ->assertSee('rel="icon"', false)->assertSee('brand/preview.jpg', false)->assertSee('id="pricing-dialog"', false)
             ->assertViewHas('pricing', fn ($pricing) => count(array_filter($pricing['prices'], fn ($price) => $price !== null)) === 0);
     }
 
@@ -61,7 +61,7 @@ class PricingAndBrandingTest extends TestCase
         $size = getimagesizefromstring($response->getContent());
         $this->assertSame([1200, 630], [$size[0], $size[1]]);
         $preview = imagecreatefromstring($response->getContent());
-        $this->assertSame(0, imagecolorat($preview, 600, 315) & 0xFFFFFF);
+        $this->assertSame(0, imagecolorat($preview, 980, 95) & 0xFFFFFF);
         imagedestroy($preview);
         $this->get('/brand/preview.png', ['If-None-Match' => $response->headers->get('ETag')])->assertStatus(304);
         $icon = $this->get('/brand/favicon.png')->assertOk();
@@ -74,6 +74,15 @@ class PricingAndBrandingTest extends TestCase
         $this->get('/brand/preview.png')->assertOk()->assertHeader('Content-Type', 'image/png');
         $this->get('/brand/favicon.png')->assertOk();
         $this->get('/brand/unknown.png')->assertNotFound();
+    }
+
+    public function test_social_preview_is_a_small_product_cover_with_a_versioned_jpeg_url(): void
+    {
+        $preview = $this->get('/brand/preview.jpg')->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $size = getimagesizefromstring($preview->getContent());
+        $this->assertSame([1200, 630], [$size[0], $size[1]]);
+        $this->assertLessThan(300000, strlen($preview->getContent()));
+        $this->get('/')->assertSee('-cards-v2', false)->assertSee('content="image/jpeg"', false);
     }
 
     public function test_tiers_are_sorted_and_drive_the_minimum_and_available_quantity_presets(): void
