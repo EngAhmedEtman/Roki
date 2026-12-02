@@ -50,7 +50,7 @@
             </div>
         </section>
         <section id="designs" class="shell catalog" aria-labelledby="designs-heading">
-            <div class="section-heading"><div><p class="eyebrow">اختار، عاين، واطلب</p><h2 id="designs-heading">تصميم يليق <span>بمناسبتك</span></h2></div><span class="result-count">{{ $designs->total() }} تصميم</span></div>
+            <div class="section-heading"><div><p class="eyebrow">تصفّح واطلب مباشرة</p><h2 id="designs-heading">تصميم يليق <span>بمناسبتك</span></h2></div><span class="result-count">{{ $designs->total() }} تصميم</span></div>
             <form class="search-form" action="{{ route('home') }}#designs" method="GET" role="search">
                 <label class="sr-only" for="design-search">ابحث عن تصميم أو مناسبة</label>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
@@ -70,7 +70,7 @@
         </section>
         <section id="how-it-works" class="shell how-section" aria-labelledby="how-heading">
             <h2 id="how-heading">من أول اختيار، لحد فرحتك.</h2>
-            <ol class="steps"><li><span>01</span><div><h3>اختار تصميمك</h3><p>عاين التفاصيل براحتك.</p></div></li><li><span>02</span><div><h3>ابعت على واتساب</h3><p>التصميم بيتبعت مع رسالتك تلقائي.</p></div></li><li><span>03</span><div><h3>خلّيه على ذوقك</h3><p>نتفق على بياناتك وميعاد التسليم.</p></div></li></ol>
+            <ol class="steps"><li><span>01</span><div><h3>اختار تصميمك</h3><p>شوف الصور كاملة وانت بتتصفح.</p></div></li><li><span>02</span><div><h3>ابعت على واتساب</h3><p>رسالة جاهزة باسم ورابط التصميم.</p></div></li><li><span>03</span><div><h3>خلّيه على ذوقك</h3><p>نتفق على بياناتك وميعاد التسليم.</p></div></li></ol>
         </section>
         <section id="contact" class="shell contact-section" aria-labelledby="contact-heading">
             <div><p class="eyebrow">عندك فكرة مختلفة؟</p><h2 id="contact-heading">نصمّم فرحتك بطريقتك.</h2><p>ابعتلنا المناسبة والتفاصيل، ونبدأ سوا.</p></div>
@@ -83,9 +83,5 @@
             @if(!empty($settings[$key]))<a href="{{ $settings[$key] }}" target="_blank" rel="noopener noreferrer">{{ $label }}</a>@endif
         @endforeach
     </div></footer>
-    <div class="mobile-order-bar"><a href="#designs" class="browse-link">تصفّح التصاميم</a><a class="button button-dark" href="{{ $contactUrl }}" @if($contactUrl !== '#contact') target="_blank" rel="noopener noreferrer" @endif data-order>اطلب على {{ $waNumber ? 'واتساب' : 'الصفحة' }} <span aria-hidden="true">↗</span></a></div>
-    <dialog id="design-dialog" aria-labelledby="preview-title">
-        <div class="dialog-inner"><button type="button" class="dialog-close" aria-label="إغلاق المعاينة">×</button><div class="dialog-image"><img id="preview-image" alt=""><p id="preview-no-image" hidden>المعاينة غير متاحة حالياً</p></div><div class="dialog-details"><span class="eyebrow" id="preview-code"></span><h2 id="preview-title"></h2><p id="preview-subtitle"></p><a id="preview-order" class="button button-dark" href="#" target="_blank" rel="noopener noreferrer" data-order>اطلب التصميم ده <span aria-hidden="true">↗</span></a><p class="dialog-hint">ابعت الأسماء والميعاد، ونظبط باقي التفاصيل معاك.</p></div></div>
-    </dialog>
 </body>
 </html>

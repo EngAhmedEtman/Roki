@@ -2,23 +2,29 @@
     @php
         $number = preg_replace('/\D/', '', $settings['whatsapp_number'] ?? '');
         $displayTitle = is_numeric($design->title) ? 'تصميم '.$design->title : $design->title;
-        $message = ($settings['whatsapp_message'] ?? 'مرحباً، أريد طلب التصميم')."\n".$design->title."\nكود التصميم: ".$design->id."\n".($design->image_url ?? '');
+        $message = ($settings['whatsapp_message'] ?? 'مرحباً، أريد طلب التصميم')."\nالتصميم: ".$design->title."\nكود التصميم: ".$design->id."\nرابط التصميم: ".($design->image_url ?? route('home').'#design-'.$design->id);
         $orderUrl = $number ? 'https://wa.me/'.$number.'?text='.rawurlencode($message) : ($settings['contact_page_url'] ?? '#contact');
     @endphp
-    <article class="design-card" data-design-id="{{ $design->id }}">
-        <button type="button" class="design-preview" data-preview data-title="{{ $displayTitle }}" data-subtitle="{{ $design->subtitle }}" data-image="{{ $design->image_url }}" data-order-url="{{ $orderUrl }}" aria-label="معاينة {{ $displayTitle }}">
+    <article id="design-{{ $design->id }}" class="design-card" data-design-id="{{ $design->id }}" aria-labelledby="design-title-{{ $design->id }}">
+        <div class="design-visual">
             @if($design->image_url)
-                <img src="{{ $design->image_url }}" alt="{{ $design->title }}" width="600" height="800" loading="{{ $loop->index < 2 && request('page', 1) == 1 ? 'eager' : 'lazy' }}" decoding="async">
+                <img src="{{ $design->image_url }}" alt="{{ $displayTitle }}" width="600" height="800" loading="{{ $loop->index < 2 && request('page', 1) == 1 ? 'eager' : 'lazy' }}" decoding="async">
             @else
                 <span class="image-placeholder">{{ $design->title }}</span>
             @endif
-            <span class="preview-label">معاينة التصميم ↗</span>
-            <span class="design-code">#{{ $design->id }}</span>
-        </button>
+            <a class="design-whatsapp" href="{{ $orderUrl }}" @if($number || !empty($settings['contact_page_url'])) target="_blank" rel="noopener noreferrer" @endif data-order data-design-id="{{ $design->id }}" aria-label="{{ $number ? 'ابعت' : 'اطلب' }} {{ $displayTitle }}{{ $number ? ' على واتساب' : '' }}">
+                @if($number)
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5Z"/><path d="M9 7.5c-2 2 3.5 7.5 5.5 5.5l1-1-2-1-1 1-2.5-2.5 1-1-1-2-1 1Z"/></svg>
+                @endif
+                {{ $number ? 'ابعت التصميم على واتساب' : 'اطلب التصميم' }}
+                <span aria-hidden="true">↗</span>
+            </a>
+        </div>
         <div class="design-info">
-            <h3>{{ $displayTitle }}</h3>
-            @if($design->subtitle)<p>{{ $design->subtitle }}</p>@endif
-            <a class="card-order" href="{{ $orderUrl }}" @if($number || !empty($settings['contact_page_url'])) target="_blank" rel="noopener noreferrer" @endif data-order data-design-id="{{ $design->id }}">اطلب التصميم <span aria-hidden="true">↗</span></a>
+            <div><h3 id="design-title-{{ $design->id }}">{{ $displayTitle }}</h3>
+                @if($design->subtitle)<p>{{ $design->subtitle }}</p>@endif
+            </div>
+            <span class="design-code">#{{ $design->id }}</span>
         </div>
     </article>
 @empty
@@ -28,16 +34,3 @@
         <a class="button button-dark" href="{{ request('q') ? route('home').'#designs' : '#contact' }}">{{ request('q') ? 'كل التصاميم' : 'تواصل معانا' }}</a>
     </div>
 @endforelse
-@if($designs->total() > 0 && !$designs->hasMorePages() && $designs->total() % 2 === 1)
-    @php
-        $number = preg_replace('/\D/', '', $settings['whatsapp_number'] ?? '');
-        $customUrl = $number ? 'https://wa.me/'.$number.'?text='.rawurlencode('مرحباً، عندي فكرة وعاوز تصميم مخصوص لمناسبتي') : ($settings['contact_page_url'] ?? '#contact');
-    @endphp
-    <article class="design-card custom-design-card">
-        <span class="custom-star" aria-hidden="true">✳</span>
-        <p class="eyebrow">تفاصيل تشبهك</p>
-        <h3>فكرتك<br>مش هنا؟</h3>
-        <p>نصمّمها سوا، على ذوقك.</p>
-        <a class="card-order" href="{{ $customUrl }}" @if($customUrl !== '#contact') target="_blank" rel="noopener noreferrer" @endif data-order>اطلب تصميم مخصوص <span aria-hidden="true">↗</span></a>
-    </article>
-@endif

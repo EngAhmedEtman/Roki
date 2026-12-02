@@ -1,5 +1,3 @@
-const dialog = document.querySelector("#design-dialog");
-let opener;
 const track = (event, value = null) => {
     fetch(document.body.dataset.trackUrl, {
         method: "POST",
@@ -17,55 +15,43 @@ const track = (event, value = null) => {
     }).catch(() => {});
 };
 document.addEventListener("click", (event) => {
-    const preview = event.target.closest("[data-preview]");
-    if (preview) {
-        opener = preview;
-        const id = preview.closest("[data-design-id]").dataset.designId;
-        const image = document.querySelector("#preview-image");
-        image.hidden = !preview.dataset.image;
-        if (preview.dataset.image) image.src = preview.dataset.image;
-        else image.removeAttribute("src");
-        image.alt = preview.dataset.title;
-        document.querySelector("#preview-no-image").hidden =
-            !!preview.dataset.image;
-        document.querySelector("#preview-title").textContent =
-            preview.dataset.title;
-        document.querySelector("#preview-subtitle").textContent =
-            preview.dataset.subtitle;
-        document.querySelector("#preview-code").textContent =
-            `كود التصميم #${id}`;
-        const order = document.querySelector("#preview-order");
-        order.href = preview.dataset.orderUrl;
-        order.dataset.designId = id;
-        if (preview.dataset.orderUrl === "#contact")
-            order.removeAttribute("target");
-        else order.target = "_blank";
-        dialog.showModal();
-        document.body.style.overflow = "hidden";
-        track("design_view", id);
-    }
     const order = event.target.closest("[data-order]");
     if (order) {
         track("order_click", order.dataset.designId);
-        if (order.getAttribute("href") === "#contact" && dialog.open)
-            dialog.close();
     }
 });
-dialog
-    .querySelector(".dialog-close")
-    .addEventListener("click", () => dialog.close());
-dialog.addEventListener("click", (event) => {
-    if (event.target === dialog) dialog.close();
-});
-dialog.addEventListener("close", () => {
-    document.body.style.overflow = "";
-    opener?.focus({ preventScroll: true });
-});
+
+const seenDesigns = new Set();
+const designObserver = new IntersectionObserver(
+    (entries) => {
+        for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const id = entry.target.dataset.designId;
+            if (!seenDesigns.has(id)) {
+                seenDesigns.add(id);
+                track("design_view", id);
+            }
+            designObserver.unobserve(entry.target);
+        }
+    },
+    { threshold: 0.45 },
+);
+
+function observeDesigns() {
+    document
+        .querySelectorAll(".design-card[data-design-id]:not([data-observed])")
+        .forEach((card) => {
+            card.dataset.observed = "true";
+            designObserver.observe(card);
+        });
+}
+observeDesigns();
 
 const more = document.querySelector("#load-more");
-more?.addEventListener("click", async (event) => {
-    event.preventDefault();
+let moreObserver;
+async function loadMore(manual = false) {
     if (more.getAttribute("aria-disabled") === "true") return;
+    moreObserver?.unobserve(more);
     more.setAttribute("aria-disabled", "true");
     const label = more.textContent;
     more.textContent = "بنحمّل تصاميم أكتر…";
@@ -84,11 +70,17 @@ more?.addEventListener("click", async (event) => {
         const count = grid.children.length;
         // The server renders escaped Blade markup for both initial and subsequent cards.
         grid.insertAdjacentHTML("beforeend", data.html);
-        grid.children[count]
-            ?.querySelector("button")
-            ?.focus({ preventScroll: true });
-        if (data.next_page_url) more.href = data.next_page_url;
-        else more.remove();
+        observeDesigns();
+        if (manual) {
+            grid.children[count]?.scrollIntoView({ block: "start" });
+            grid.children[count]
+                ?.querySelector("[data-order]")
+                ?.focus({ preventScroll: true });
+        }
+        if (data.next_page_url) {
+            more.href = data.next_page_url;
+            moreObserver?.observe(more);
+        } else more.remove();
         status.textContent = data.next_page_url
             ? "تم تحميل تصاميم جديدة."
             : "دي كل التصاميم المتاحة حالياً.";
@@ -98,7 +90,21 @@ more?.addEventListener("click", async (event) => {
         more.textContent = label;
         more.removeAttribute("aria-disabled");
     }
-});
+}
+
+if (more) {
+    more.addEventListener("click", (event) => {
+        event.preventDefault();
+        loadMore(true);
+    });
+    moreObserver = new IntersectionObserver(
+        (entries) => {
+            if (entries.some((entry) => entry.isIntersecting)) loadMore();
+        },
+        { rootMargin: "500px 0px" },
+    );
+    moreObserver.observe(more);
+}
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const layer = document.querySelector(".celebration-layer");

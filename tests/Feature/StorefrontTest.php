@@ -34,6 +34,13 @@ class StorefrontTest extends TestCase
         $this->assertStringContainsString('https://wa.me/201000000000', $html);
         $this->assertStringNotContainsString('<img src=x', $html);
         $this->assertStringNotContainsString('private admin note', $html);
+        preg_match('/href="(https:\/\/wa\.me\/[^\"]+)"/', $html, $match);
+        $this->assertNotEmpty($match);
+        parse_str(parse_url(html_entity_decode($match[1]), PHP_URL_QUERY), $query);
+        $loadedDesign = Design::oldest('id')->first();
+        $this->assertStringContainsString($loadedDesign->title, $query['text']);
+        $this->assertStringContainsString('كود التصميم: '.$loadedDesign->id, $query['text']);
+        $this->assertStringContainsString($loadedDesign->image_url, $query['text']);
     }
 
     public function test_legacy_image_migration_preserves_original_paths(): void
