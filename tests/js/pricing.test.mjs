@@ -71,3 +71,15 @@ test('quantity upgrades correctly handle the same total, lower totals and unknow
     assert.equal(getQuantityUpgrade({ quantity: 29 }, config), null);
     assert.equal(getQuantityUpgrade({ quantity: 80 }, { prices: {}, tiers: [], minimumQuantity: 1 }), null);
 });
+
+test('upsell skips the end of an inclusive range and offers the next discounted quantity', () => {
+    const inclusive = { ...config, minimumQuantity: 1, tiers: [
+        { min: 1, max: 50, unitCents: 700 },
+        { min: 51, max: 99, unitCents: 550 },
+        { min: 100, max: 199, unitCents: 500 },
+        { min: 200, max: 300, unitCents: 400 },
+    ] };
+    assert.deepEqual(getQuantityUpgrade({ quantity: 80 }, inclusive), {
+        quantity: 100, extraQuantity: 20, differenceCents: 6000, totalCents: 50000, cheaperUnit: true,
+    });
+});

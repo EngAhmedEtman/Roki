@@ -35,7 +35,7 @@ export function getQuantityUpgrade(selection, config) {
     const current = calculateQuote(selection, config);
     if (!current || current.totalCents === null) return null;
     const step = current.quantity < 100 ? 50 : current.quantity < 1000 ? 100 : 10 ** Math.max(2, Math.floor(Math.log10(current.quantity)) - 1);
-    const candidates = [50, 100, 200, 300, ...(config.tiers ?? []).flatMap(tier => [tier.min, tier.max]), (Math.floor(current.quantity / step) + 1) * step];
+    const candidates = [50, 100, 200, 300, ...(config.tiers ?? []).map(tier => tier.min), (Math.floor(current.quantity / step) + 1) * step];
     const quantity = [...new Set(candidates)].filter(value => value > current.quantity).sort((a, b) => a - b)[0];
     const upgraded = calculateQuote({ ...selection, quantity }, config);
     if (!upgraded || upgraded.totalCents === null) return null;
