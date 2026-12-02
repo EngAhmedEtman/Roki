@@ -3,14 +3,16 @@
 namespace App\Services;
 
 use App\Repositories\AnalyticsRepository;
-use App\Repositories\DesignRepository;
 use App\Repositories\ContactMessageRepository;
+use App\Repositories\DesignRepository;
 use Illuminate\Support\Facades\Cache;
 
 class DashboardService
 {
     protected $analyticsRepository;
+
     protected $designRepository;
+
     protected $messageRepository;
 
     public function __construct(
@@ -23,26 +25,25 @@ class DashboardService
         $this->messageRepository = $messageRepository;
     }
 
-    public function getDashboardStats(): array
+    public function getDashboardStats(string $period = '7d'): array
     {
         // Cache heavy queries
-        $activeUsers = Cache::remember('dashboard.active_users', 60, function () {
-            return $this->analyticsRepository->getActiveUsersCount();
-        });
+        $activeUsers = $this->analyticsRepository->getActiveUsersCount();
 
         $topSections = Cache::remember('dashboard.top_sections', 3600, function () {
             return $this->analyticsRepository->getTopSections(5);
         });
 
         return [
-            'designsCount'        => $this->designRepository->countAll(),
-            'activeDesignsCount'  => $this->designRepository->countActive(),
-            'messagesCount'       => $this->messageRepository->countAll(),
+            'designsCount' => $this->designRepository->countAll(),
+            'activeDesignsCount' => $this->designRepository->countActive(),
+            'messagesCount' => $this->messageRepository->countAll(),
             'unreadMessagesCount' => $this->messageRepository->countUnread(),
-            'activeUsers'         => $activeUsers,
-            'topDesigns'          => $this->designRepository->getTopViewed(5),
-            'topSections'         => $topSections,
-            'recentMessages'      => $this->messageRepository->getRecent(5),
+            'activeUsers' => $activeUsers,
+            'topDesigns' => $this->designRepository->getTopViewed(5),
+            'topSections' => $topSections,
+            'recentMessages' => $this->messageRepository->getRecent(5),
+            'traffic' => $this->analyticsRepository->getTrafficStats($period),
         ];
     }
 }

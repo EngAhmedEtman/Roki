@@ -14,5 +14,7 @@ class Analytics extends Model
         'event',
         'value',
         'ip_address',
+        'visitor_id',
+        'source',
     ];
 }

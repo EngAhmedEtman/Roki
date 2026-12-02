@@ -42,7 +42,7 @@ export function getQuantityUpgrade(selection, config) {
     return { quantity, extraQuantity: quantity - current.quantity, differenceCents: upgraded.totalCents - current.totalCents, totalCents: upgraded.totalCents, cheaperUnit: upgraded.unitCents < current.unitCents };
 }
 
-export function setupPricing() {
+export function setupPricing({ onOpen = () => {} } = {}) {
     const dialog = document.querySelector('#pricing-dialog');
     if (!dialog) return;
     const form = dialog.querySelector('#pricing-form');
@@ -162,6 +162,7 @@ export function setupPricing() {
             opener = button;
             update();
             dialog.showModal();
+            onOpen();
             document.body.classList.add('pricing-is-open');
         });
     });

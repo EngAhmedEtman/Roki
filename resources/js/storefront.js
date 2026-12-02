@@ -1,6 +1,5 @@
 import { setupPricing } from './pricing';
 
-setupPricing();
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 // Reserve the complete text's space while revealing the original styled text nodes.
@@ -66,7 +65,7 @@ const sessionReady = fetch(document.body.dataset.sessionUrl, {
     credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' },
 }).then(response => response.ok ? response.json() : null).then(data => data?.csrf_token).catch(() => null);
 
-const track = async (event, value = null) => {
+const track = async (event, value = null, source = null) => {
     const token = await sessionReady;
     if (!token) return;
     fetch(document.body.dataset.trackUrl, {
@@ -80,14 +79,22 @@ const track = async (event, value = null) => {
         body: JSON.stringify({
             event,
             value: value == null ? null : String(value),
+            source,
         }),
     }).catch(() => {});
 };
+setupPricing({ onOpen: () => track('pricing_open') });
 document.addEventListener("click", (event) => {
     const order = event.target.closest("[data-order]");
-    if (order) {
-        track("order_click", order.dataset.designId);
-    }
+    if (!order || event.defaultPrevented || order.getAttribute('aria-disabled') === 'true') return;
+    const target = new URL(order.href, location.href);
+    if (!['wa.me', 'api.whatsapp.com'].includes(target.hostname)) return;
+    const source = order.id === 'pricing-order' ? 'pricing'
+        : order.dataset.designId ? 'design'
+        : order.closest('.floating-actions') ? 'floating'
+        : order.closest('header') ? 'header'
+        : order.closest('#contact') ? 'contact' : 'other';
+    track('order_click', order.dataset.designId, source);
 });
 
 const seenDesigns = new Set();

@@ -12,48 +12,7 @@
     <p class="text-slate-500">{{ __('messages.site_overview') }}</p>
 </div>
 
-<div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-    <div class="bg-white rounded-2xl shadow-xl shadow-slate-200/40 p-6 border border-slate-100 flex items-center gap-5 relative overflow-hidden group hover:-translate-y-1 transition-all duration-300">
-        <div class="absolute inset-0 bg-gradient-to-br from-blue-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
-        <div class="w-14 h-14 bg-gradient-to-br from-blue-500 to-indigo-600 text-white rounded-2xl flex items-center justify-center relative shadow-lg shadow-blue-500/30">
-            <i data-lucide="image" class="w-7 h-7"></i>
-            <span class="absolute -top-1.5 -right-1.5 flex h-4 w-4">
-              <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
-              <span class="relative inline-flex rounded-full h-4 w-4 bg-blue-500 border-2 border-white"></span>
-            </span>
-        </div>
-        <div class="relative z-10">
-            <p class="text-sm text-slate-500 font-semibold mb-1">{{ __('messages.active_designs') }}</p>
-            <h3 class="text-3xl font-black text-slate-800">{{ $activeDesignsCount }} <span class="text-sm font-medium text-slate-400 ml-1">من {{ $designsCount }}</span></h3>
-        </div>
-    </div>
-
-    <div class="bg-white rounded-2xl shadow-xl shadow-slate-200/40 p-6 border border-slate-100 flex items-center gap-5 relative overflow-hidden group hover:-translate-y-1 transition-all duration-300">
-        <div class="absolute inset-0 bg-gradient-to-br from-emerald-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
-        <div class="w-14 h-14 bg-gradient-to-br from-emerald-400 to-emerald-600 text-white rounded-2xl flex items-center justify-center relative shadow-lg shadow-emerald-500/30">
-            <i data-lucide="users" class="w-7 h-7"></i>
-            <span class="absolute -top-1.5 -right-1.5 flex h-4 w-4">
-              <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span class="relative inline-flex rounded-full h-4 w-4 bg-emerald-500 border-2 border-white"></span>
-            </span>
-        </div>
-        <div class="relative z-10">
-            <p class="text-sm text-slate-500 font-semibold mb-1">{{ __('messages.active_visitors') }}</p>
-            <h3 class="text-3xl font-black text-slate-800">{{ $activeUsers }}</h3>
-        </div>
-    </div>
-
-    <div class="bg-white rounded-2xl shadow-xl shadow-slate-200/40 p-6 border border-slate-100 flex items-center gap-5 relative overflow-hidden group hover:-translate-y-1 transition-all duration-300">
-        <div class="absolute inset-0 bg-gradient-to-br from-amber-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
-        <div class="w-14 h-14 bg-gradient-to-br from-amber-400 to-orange-500 text-white rounded-2xl flex items-center justify-center relative shadow-lg shadow-amber-500/30">
-            <i data-lucide="eye" class="w-7 h-7"></i>
-        </div>
-        <div class="relative z-10">
-            <p class="text-sm text-slate-500 font-semibold mb-1">{{ __('messages.total_views') }}</p>
-            <h3 class="text-3xl font-black text-slate-800">{{ collect($topDesigns)->sum('views') }}</h3>
-        </div>
-    </div>
-</div>
+@include('admin.partials.traffic-analytics')
 
 <!-- Analytics Details -->
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
@@ -64,7 +23,7 @@
             <div class="p-2 bg-orange-100 text-orange-600 rounded-lg">
                 <i data-lucide="trending-up" class="w-5 h-5"></i>
             </div>
-            <h2 class="font-bold text-slate-800 text-lg">{{ __('messages.top_designs') }}</h2>
+            <h2 class="font-bold text-slate-800 text-lg">{{ __('messages.top_designs') }} <small class="text-xs font-normal text-slate-400">كل الوقت</small></h2>
         </div>
         <div class="p-0">
             <table class="w-full text-center border-collapse whitespace-nowrap">
@@ -94,7 +53,7 @@
             <div class="p-2 bg-blue-100 text-blue-600 rounded-lg">
                 <i data-lucide="mouse-pointer-click" class="w-5 h-5"></i>
             </div>
-            <h2 class="font-bold text-slate-800 text-lg">{{ __('messages.top_sections') }}</h2>
+            <h2 class="font-bold text-slate-800 text-lg">{{ __('messages.top_sections') }} <small class="text-xs font-normal text-slate-400">كل الوقت</small></h2>
         </div>
         <div class="p-0">
             <table class="w-full text-center border-collapse whitespace-nowrap">

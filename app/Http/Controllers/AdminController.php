@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\DashboardService;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class AdminController extends Controller
 {
@@ -14,10 +15,11 @@ class AdminController extends Controller
         $this->dashboardService = $dashboardService;
     }
 
-    public function index()
+    public function index(Request $request)
     {
-        $data = $this->dashboardService->getDashboardStats();
+        $validated = $request->validate(['period' => ['sometimes', Rule::in(['today', '7d', '30d', 'all'])]]);
+        $data = $this->dashboardService->getDashboardStats($validated['period'] ?? '7d');
 
-        return view('admin.dashboard', $data);
+        return response()->view('admin.dashboard', $data)->header('Cache-Control', 'no-store, private');
     }
 }
