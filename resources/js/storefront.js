@@ -1,3 +1,60 @@
+import { setupPricing } from './pricing';
+
+setupPricing();
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+// Reserve the complete text's space while revealing the original styled text nodes.
+function typeHero() {
+    if (reducedMotion.matches) return;
+    const originals = [];
+    let delay = 0;
+    const timers = [];
+    document.querySelectorAll('[data-typewriter]').forEach((element) => {
+        const visual = element.querySelector('.typing-visual');
+        const spacer = visual.cloneNode(true);
+        spacer.className = 'typing-space';
+        element.append(spacer);
+        element.classList.add('is-typing');
+        const walker = document.createTreeWalker(visual, NodeFilter.SHOW_TEXT);
+        let node;
+        const characters = [];
+        while ((node = walker.nextNode())) {
+            const target = node;
+            const text = node.textContent;
+            originals.push(() => { target.textContent = text; });
+            const segments = typeof Intl.Segmenter === 'function'
+                ? [...new Intl.Segmenter('ar', { granularity: 'grapheme' }).segment(text)].map((segment) => segment.segment)
+                : Array.from(text);
+            node.textContent = '';
+            segments.forEach((character) => characters.push(() => { target.textContent += character; }));
+        }
+        timers.push(setTimeout(() => element.classList.add('typing-active'), delay));
+        characters.forEach((write) => {
+            timers.push(setTimeout(write, delay));
+            delay += 30;
+        });
+        timers.push(setTimeout(() => {
+            element.classList.remove('typing-active');
+        }, delay));
+        delay += 100;
+    });
+    reducedMotion.addEventListener('change', (event) => {
+        if (!event.matches) return;
+        timers.forEach(clearTimeout);
+        originals.forEach((restore) => restore());
+        document.querySelectorAll('.typing-active').forEach((element) => element.classList.remove('typing-active'));
+    });
+}
+typeHero();
+
+const revealObserver = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add('is-visible');
+        revealObserver.unobserve(entry.target);
+    });
+}, { threshold: 0.06, rootMargin: '0px 0px -24px 0px' }) : null;
+
 const track = (event, value = null) => {
     fetch(document.body.dataset.trackUrl, {
         method: "POST",
@@ -22,6 +79,29 @@ document.addEventListener("click", (event) => {
 });
 
 const seenDesigns = new Set();
+function loadDesignImage(card) {
+    const image = card.querySelector('img[data-src]');
+    if (!image) return;
+    const visual = image.closest('.design-visual');
+    visual.classList.add('is-image-loading');
+    image.onload = image.onerror = () => {
+        visual.classList.remove('is-image-loading');
+        image.classList.add('is-loaded');
+        image.onload = image.onerror = null;
+    };
+    image.src = image.dataset.src;
+    delete image.dataset.src;
+}
+
+// Assign a real image URL only when the card is close to the viewport.
+const imageObserver = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        loadDesignImage(entry.target);
+        imageObserver.unobserve(entry.target);
+    });
+}, { rootMargin: '350px 0px' }) : null;
+
 const designObserver = new IntersectionObserver(
     (entries) => {
         for (const entry of entries) {
@@ -42,6 +122,12 @@ function observeDesigns() {
         .querySelectorAll(".design-card[data-design-id]:not([data-observed])")
         .forEach((card) => {
             card.dataset.observed = "true";
+            if (imageObserver) imageObserver.observe(card);
+            else loadDesignImage(card);
+            if (revealObserver && !reducedMotion.matches) {
+                card.classList.add('reveal-design');
+                revealObserver.observe(card);
+            }
             designObserver.observe(card);
         });
 }
@@ -49,13 +135,18 @@ observeDesigns();
 
 const more = document.querySelector("#load-more");
 let moreObserver;
+let loadingMore = false;
 async function loadMore(manual = false) {
-    if (more.getAttribute("aria-disabled") === "true") return;
+    if (!more?.isConnected || loadingMore) return;
+    loadingMore = true;
     moreObserver?.unobserve(more);
     more.setAttribute("aria-disabled", "true");
     const label = more.textContent;
     more.textContent = "بنحمّل تصاميم أكتر…";
     const status = document.querySelector("#catalog-status");
+    const grid = document.querySelector("#designs-grid");
+    grid.setAttribute('aria-busy', 'true');
+    let observeNextPage = false;
     status.textContent = "";
     try {
         const response = await fetch(more.href, {
@@ -66,7 +157,6 @@ async function loadMore(manual = false) {
         });
         if (!response.ok) throw new Error("Loading failed");
         const data = await response.json();
-        const grid = document.querySelector("#designs-grid");
         const count = grid.children.length;
         // The server renders escaped Blade markup for both initial and subsequent cards.
         grid.insertAdjacentHTML("beforeend", data.html);
@@ -79,7 +169,7 @@ async function loadMore(manual = false) {
         }
         if (data.next_page_url) {
             more.href = data.next_page_url;
-            moreObserver?.observe(more);
+            observeNextPage = true;
         } else more.remove();
         status.textContent = data.next_page_url
             ? "تم تحميل تصاميم جديدة."
@@ -89,6 +179,10 @@ async function loadMore(manual = false) {
     } finally {
         more.textContent = label;
         more.removeAttribute("aria-disabled");
+        loadingMore = false;
+        grid.setAttribute('aria-busy', 'false');
+        // On failure keep the manual retry link, avoiding an automatic retry loop.
+        if (observeNextPage) moreObserver?.observe(more);
     }
 }
 
@@ -97,16 +191,15 @@ if (more) {
         event.preventDefault();
         loadMore(true);
     });
-    moreObserver = new IntersectionObserver(
+    moreObserver = !navigator.connection?.saveData && 'IntersectionObserver' in window ? new IntersectionObserver(
         (entries) => {
             if (entries.some((entry) => entry.isIntersecting)) loadMore();
         },
-        { rootMargin: "500px 0px" },
-    );
-    moreObserver.observe(more);
+        { rootMargin: "250px 0px" },
+    ) : null;
+    moreObserver?.observe(more);
 }
 
-const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const layer = document.querySelector(".celebration-layer");
 let celebrated = false;
 try {

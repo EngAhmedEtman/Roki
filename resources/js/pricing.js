@@ -1,0 +1,127 @@
+// Money stays in integer piastres so quantities do not accumulate rounding errors.
+export function calculateQuote(selection, prices) {
+    const quantity = Number(selection.quantity);
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100000) return null;
+
+    const components = ['card'];
+    if (selection.ribbon) components.push('ribbon');
+    if (selection.chocolate) components.push('chocolate');
+    if (selection.chocolate && selection.sticker) components.push('sticker');
+
+    const items = components.map((key) => {
+        const value = prices[key];
+        const unitCents = Number.isSafeInteger(value) && value >= 0 ? value : null;
+        return { key, unitCents, totalCents: unitCents === null ? null : unitCents * quantity };
+    });
+    const missingPrices = items.filter((item) => item.unitCents === null).map((item) => item.key);
+    const unitCents = missingPrices.length ? null : items.reduce((total, item) => total + item.unitCents, 0);
+
+    return { quantity, items, missingPrices, unitCents, totalCents: unitCents === null ? null : unitCents * quantity };
+}
+
+export function setupPricing() {
+    const dialog = document.querySelector('#pricing-dialog');
+    if (!dialog) return;
+    const form = dialog.querySelector('#pricing-form');
+    const config = JSON.parse(dialog.dataset.pricingConfig);
+    const labels = { card: 'الكارت المطبوع', ribbon: 'الفيونكة', chocolate: 'الشوكولاتة', sticker: 'استيكر الشوكولاتة' };
+    const numberFormat = new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const money = (cents) => cents === null ? 'لم يحدد' : `${numberFormat.format(cents / 100)} ${config.currency}`;
+    const quantityInput = form.querySelector('#pricing-quantity');
+    const chocolate = form.elements.chocolate;
+    const sticker = form.elements.sticker;
+    const order = dialog.querySelector('#pricing-order');
+    const defaultOrderUrl = order.getAttribute('href');
+    let opener;
+
+    function update() {
+        const preset = form.elements.quantity_preset.value;
+        const custom = preset === 'custom';
+        form.querySelector('#custom-quantity-field').hidden = !custom;
+        quantityInput.disabled = !custom;
+        sticker.disabled = !chocolate.checked;
+        if (!chocolate.checked) sticker.checked = false;
+        dialog.querySelector('#sticker-hint').textContent = chocolate.checked
+            ? 'استيكر مخصص على غلاف الشوكولاتة'
+            : 'اختار الشوكولاتة الأول عشان تضيف الاستيكر';
+        const quote = calculateQuote({
+            quantity: custom ? quantityInput.value : preset,
+            ribbon: form.elements.ribbon.checked,
+            chocolate: chocolate.checked,
+            sticker: sticker.checked,
+        }, config.prices);
+
+        quantityInput.setAttribute('aria-invalid', String(!quote));
+        form.querySelector('#quantity-error').hidden = Boolean(quote);
+        const items = dialog.querySelector('#receipt-items');
+        items.replaceChildren();
+        if (quote) {
+            for (const item of quote.items) {
+                const row = document.createElement('div');
+                const name = document.createElement('dt');
+                const price = document.createElement('dd');
+                const detail = document.createElement('small');
+                name.textContent = labels[item.key];
+                detail.textContent = `${quote.quantity} × ${money(item.unitCents)}`;
+                name.append(detail);
+                price.textContent = money(item.totalCents);
+                row.append(name, price);
+                items.append(row);
+            }
+        }
+        dialog.querySelector('#receipt-quantity').textContent = quote ? `${quote.quantity} كارت` : '—';
+        dialog.querySelector('#receipt-unit').textContent = quote ? money(quote.unitCents) : '—';
+        dialog.querySelector('#receipt-total').textContent = quote ? money(quote.totalCents) : '—';
+        dialog.querySelector('#pricing-note').textContent = !quote
+            ? 'اكتب كمية صحيحة عشان نحسب السعر.'
+            : quote.missingPrices.length
+                ? 'بعض الأسعار لسه ما اتحددتش. تواصل معانا لتأكيد التسعيرة.'
+                : 'الأسعار بالجنيه المصري، ولا تشمل الشحن.';
+        order.setAttribute('aria-disabled', String(!quote));
+        order.tabIndex = quote ? 0 : -1;
+        if (quote && dialog.dataset.whatsapp) {
+            const message = [
+                'مرحباً، أريد طلب توزيعات بهذه التفاصيل:',
+                `الكمية: ${quote.quantity} كارت`,
+                `النوع: ${chocolate.checked ? 'كارت بشوكولاتة' : 'كارت فارغ'}`,
+                ...quote.items.map((item) => `${labels[item.key]}: ${money(item.unitCents)} / قطعة`),
+                `الإجمالي: ${quote.totalCents === null ? 'بانتظار تأكيد التسعير' : money(quote.totalCents)}`,
+                'بدون الشحن',
+                window.location.origin + window.location.pathname,
+            ].join('\n');
+            order.href = `https://wa.me/${dialog.dataset.whatsapp}?text=${encodeURIComponent(message)}`;
+        } else order.setAttribute('href', defaultOrderUrl);
+    }
+
+    form.addEventListener('submit', (event) => event.preventDefault());
+    form.addEventListener('input', update);
+    form.addEventListener('change', (event) => {
+        if (event.target.name === 'card_type') chocolate.checked = event.target.value === 'chocolate';
+        if (event.target.name === 'chocolate') form.elements.card_type.value = chocolate.checked ? 'chocolate' : 'empty';
+        update();
+        if (event.target.name === 'quantity_preset' && event.target.value === 'custom') quantityInput.focus();
+    });
+    order.addEventListener('click', (event) => {
+        if (order.getAttribute('aria-disabled') === 'true') event.preventDefault();
+        if (!dialog.dataset.whatsapp && defaultOrderUrl === '#contact') dialog.close();
+    });
+    document.querySelectorAll('[data-open-pricing]').forEach((button) => {
+        button.addEventListener('click', () => {
+            opener = button;
+            update();
+            dialog.showModal();
+            document.body.classList.add('pricing-is-open');
+        });
+    });
+    dialog.querySelector('[data-close-pricing]').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('click', (event) => {
+        if (event.target !== dialog) return;
+        const bounds = dialog.getBoundingClientRect();
+        if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
+    });
+    dialog.addEventListener('close', () => {
+        document.body.classList.remove('pricing-is-open');
+        opener?.focus({ preventScroll: true });
+    });
+    update();
+}

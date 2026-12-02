@@ -1,15 +1,17 @@
 <?php
 
 use App\Http\Controllers\AdminController;
-use App\Http\Controllers\DesignController;
-use App\Http\Controllers\ProfileController;
-use App\Http\Controllers\ContactMessageController;
-use App\Http\Controllers\SettingController;
-use App\Http\Controllers\HomeController;
 use App\Http\Controllers\AnalyticsController;
+use App\Http\Controllers\BrandImageController;
+use App\Http\Controllers\ContactMessageController;
+use App\Http\Controllers\DesignController;
+use App\Http\Controllers\HomeController;
 use App\Http\Controllers\PrintStudioController;
+use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\SettingController;
 
 Route::get('/', HomeController::class)->name('home');
+Route::get('/brand/{variant}.png', BrandImageController::class)->whereIn('variant', ['preview', 'favicon'])->name('brand.image');
 Route::post('/track', AnalyticsController::class)->middleware('throttle:120,1')->name('track');
 
 Route::get('/dashboard', function () {

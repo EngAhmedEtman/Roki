@@ -76,6 +76,20 @@
             </div>
         </div>
 
+        <h2 class="text-lg font-bold text-slate-800 mb-2 pb-2 border-b border-slate-100">تسعير الكروت والتوزيعات</h2>
+        <p class="text-sm text-slate-500 mb-5">الأسعار بالجنيه المصري للقطعة الواحدة. الإجمالي = (الكارت + الإضافات المختارة) × الكمية. اترك السعر فارغاً لو لم يتحدد بعد، واكتب 0 لو الإضافة مجانية.</p>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+            @foreach(\App\Support\FavorPricing::COMPONENTS as $component => $label)
+                @php($priceKey = 'pricing_'.$component)
+                <div>
+                    <label for="{{ $priceKey }}" class="block text-sm font-bold text-slate-700 mb-1.5">{{ $label }} / قطعة</label>
+                    <input id="{{ $priceKey }}" type="number" name="{{ $priceKey }}" value="{{ old($priceKey, $settings[$priceKey] ?? '') }}" min="0" max="100000" step="0.01" inputmode="decimal" dir="ltr" placeholder="لم يحدد بعد"
+                        class="w-full border border-slate-200 rounded-lg px-4 py-2.5 bg-slate-50 focus:border-brand-orange transition text-sm">
+                    @error($priceKey) <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                </div>
+            @endforeach
+        </div>
+
         <!-- القسم الثالث: السوشيال ميديا -->
         <h2 class="text-lg font-bold text-slate-800 mb-4 pb-2 border-b border-slate-100">السوشيال ميديا (تظهر في الفوتر)</h2>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">

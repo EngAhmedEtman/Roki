@@ -1,7 +1,7 @@
 @php
-    $waNumber = preg_replace('/\D/', '', $settings['whatsapp_number'] ?? '');
-    $waMessage = $settings['whatsapp_message'] ?? 'مرحباً، أريد طلب تصميم مخصص';
-    $contactUrl = $waNumber ? 'https://wa.me/'.$waNumber.'?text='.rawurlencode($waMessage) : ($settings['contact_page_url'] ?? '#contact');
+    $waNumber = $contact->number;
+    $contactUrl = $contact->url();
+    $brandVersion = substr(md5($settings['site_logo'] ?? 'designs'), 0, 12);
 @endphp
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
@@ -12,6 +12,23 @@
     <meta name="description" content="اختار تصميم مناسبتك واطلبه مباشرة على واتساب. دعوات زفاف وخطوبة وكتب كتاب وتخرج وتهنئة، بتفاصيل على ذوقك.">
     <meta name="theme-color" content="#352b49">
     <title>Designs | فرحتك تبدأ بتصميم · 2027</title>
+    <link rel="canonical" href="{{ route('home') }}">
+    @include('partials.brand-icons')
+    <meta property="og:type" content="website">
+    <meta property="og:locale" content="ar_EG">
+    <meta property="og:site_name" content="Designs">
+    <meta property="og:title" content="لكل فرحة، تصميم | Designs">
+    <meta property="og:description" content="ألف مبروك، خلّي الدعوة بداية الحكاية. اختار اللي يشبه فرحتك، واحسب سعر توزيعاتك واطلبها على واتساب.">
+    <meta property="og:url" content="{{ route('home') }}">
+    <meta property="og:image" content="{{ route('brand.image', ['variant' => 'preview', 'v' => $brandVersion]) }}">
+    <meta property="og:image:type" content="image/png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Designs — لكل فرحة، تصميم">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="لكل فرحة، تصميم | Designs">
+    <meta name="twitter:description" content="خلّي الدعوة بداية الحكاية. اختار تصميمك واحسب سعر توزيعاتك.">
+    <meta name="twitter:image" content="{{ route('brand.image', ['variant' => 'preview', 'v' => $brandVersion]) }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
@@ -36,9 +53,9 @@
     <main>
         <section class="shell hero" aria-labelledby="hero-heading">
             <div class="hero-copy">
-                <p class="eyebrow"><span class="sparkle" aria-hidden="true">✦</span> لكل فرحة، تصميم</p>
-                <h1 id="hero-heading">ألف مبروك<span class="accent">،</span><br>خلّي الدعوة <span class="headline-flair">بداية الحكاية.</span></h1>
-                <p class="hero-description">اختار اللي يشبه فرحتك، واطلبه على واتساب.</p>
+                <p class="eyebrow"><span class="sparkle" aria-hidden="true">✦</span> <span data-typewriter aria-label="لكل فرحة، تصميم"><span class="typing-visual" aria-hidden="true">لكل فرحة، تصميم</span></span></p>
+                <h1 id="hero-heading" data-typewriter aria-label="ألف مبروك، خلّي الدعوة بداية الحكاية."><span class="typing-visual" aria-hidden="true">ألف مبروك<span class="accent">،</span><br>خلّي الدعوة <span class="headline-flair">بداية الحكاية.</span></span></h1>
+                <p class="hero-description" data-typewriter aria-label="اختار اللي يشبه فرحتك، واطلبه على واتساب."><span class="typing-visual" aria-hidden="true">اختار اللي يشبه فرحتك، واطلبه على واتساب.</span></p>
                 <a class="button button-dark hero-button" href="#designs">اختار تصميمك <span aria-hidden="true">↓</span></a>
                 <div class="hero-notes"><span>تفاصيل على ذوقك</span><span aria-hidden="true">·</span><span>طلب في خطوة</span></div>
             </div>
@@ -60,7 +77,7 @@
             @if($search !== '')
                 <nav class="occasion-filters" aria-label="نتائج البحث"><a class="filter-chip" href="{{ route('home') }}#designs">كل التصاميم · مسح البحث ×</a></nav>
             @endif
-            <div id="designs-grid" class="design-grid">@include('partials.design-cards')</div>
+            <div id="designs-grid" class="design-grid" aria-busy="false">@include('partials.design-cards')</div>
             <div class="load-more-area">
                 @if($designs->hasMorePages())
                     <a id="load-more" class="button button-outline" href="{{ $designs->nextPageUrl() }}#designs">شوف تصاميم أكتر <span aria-hidden="true">↓</span></a>
@@ -83,5 +100,6 @@
             @if(!empty($settings[$key]))<a href="{{ $settings[$key] }}" target="_blank" rel="noopener noreferrer">{{ $label }}</a>@endif
         @endforeach
     </div></footer>
+    @include('partials.pricing-calculator')
 </body>
 </html>
