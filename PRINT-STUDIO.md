@@ -10,6 +10,8 @@ The editor retains the uploaded PNG/JPEG/WebP image without resizing. It warns w
 
 Every explicit save creates an immutable revision. Opening an older revision and saving it creates a new revision. Updates use a version comparison and return HTTP 409 instead of overwriting a newer save from another window. **نسخة لعميل جديد** creates an independent record and clears the previous customer's name and phone.
 
+The current hosting layout nests the application under another site's document root. The `.htaccess` rules in `database/` and `storage/app/private/` deny direct HTTP access through that parent site as well as the app hostname. Retain these rules when deploying; a non-Apache/LiteSpeed host needs equivalent server-level denies.
+
 Checks:
 
 ```sh

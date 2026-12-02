@@ -1,0 +1,9 @@
+# The application may be nested under another site's public directory.
+# PHP/CLI can still read SQLite; direct HTTP access must always be denied.
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+</IfModule>
