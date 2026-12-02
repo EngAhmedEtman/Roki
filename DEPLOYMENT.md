@@ -17,3 +17,5 @@ Each deployment stores the previous revision, source archive, environment, publi
 For recovery, enter maintenance mode, restore the recorded source revision and matching dependencies/assets, then restore `database.sqlite` and uploads from the same backup if migrations changed the schema. Preserve the database path from `.env`, rebuild caches and run `php artisan up`. Restoring a database discards writes since the snapshot; inspect the current data before doing so.
 
 Contact settings and the logo are managed at `/admin/settings`. Design image migration retains original paths and creates media records for existing uploads.
+
+The print editor lives at `/admin/print-studio`. Original print backgrounds and image layers are private files under `storage/app/private/print-studio`, included in `print-studio-assets.tar.gz` backups when present. Restore that archive alongside the matching SQLite snapshot. Never move print assets into the public uploads directory.

@@ -129,6 +129,7 @@
                     <span class="absolute left-4 top-1/2 -translate-y-1/2 bg-rose-500 text-white text-[10px] font-bold rounded-full w-5 h-5 flex items-center justify-center shadow-sm">{{ $unread }}</span>
                 @endif
             </a>
+            <a href="{{ route('admin.print-studio.index') }}" class="flex items-center gap-3 px-4 py-3 rounded-xl {{ request()->routeIs('admin.print-studio.*') ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-800' }}"><i data-lucide="printer" class="w-5 h-5"></i>استوديو الطباعة</a>
             <a href="{{ route('admin.settings') }}" class="flex items-center gap-3 px-4 py-3 rounded-xl {{ request()->routeIs('admin.settings*') ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-800' }}"><i data-lucide="settings" class="w-5 h-5"></i>الإعدادات</a>
             <a href="{{ route('home') }}" class="flex items-center gap-3 px-4 py-3 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800"><i data-lucide="external-link" class="w-5 h-5"></i>عرض الموقع</a>
             <div class="border-t border-slate-800/50 pt-4 mt-4 space-y-2">

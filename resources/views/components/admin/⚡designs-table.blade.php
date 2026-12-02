@@ -117,6 +117,7 @@ new class extends Component
                     <td class="px-4 py-2.5 text-[0.8rem] font-semibold text-slate-500 border-b border-slate-50 align-middle text-center">{{ $design->views }}</td>
                     <td class="px-4 py-2.5 border-b border-slate-50 align-middle text-center">
                         <div class="flex items-center justify-center gap-1.5">
+                            <a href="{{ route('admin.print-studio.create', ['design' => $design->id]) }}" class="px-3 py-2 rounded-lg bg-violet-50 text-violet-700 font-bold" title="إنشاء نسخة للطباعة">طباعة</a>
                             <a href="{{ route('admin.designs.edit', $design->id) }}" class="p-1 rounded border border-slate-200 bg-white text-slate-400 hover:text-blue-600 hover:border-blue-600 hover:bg-blue-50 shadow-sm transition-all inline-flex items-center justify-center" title="تعديل">
                                 <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
                             </a>
