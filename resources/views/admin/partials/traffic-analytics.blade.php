@@ -20,8 +20,13 @@
         </article>
         <article class="traffic-metric" data-metric="pageViews">
             <span class="traffic-icon"><i data-lucide="eye" aria-hidden="true"></i></span>
-            <h3>مشاهدات الصفحة</h3><strong>{{ number_format($traffic['pageViews']) }}</strong>
-            <p>تشمل إعادة فتح الصفحة</p>
+            <h3>فتح الصفحة</h3><strong>{{ number_format($traffic['pageNavigations']) }}</strong>
+            <p>فتح مباشر أو من رابط؛ بدون ريفريش</p>
+        </article>
+        <article class="traffic-metric" data-metric="pageReloads">
+            <span class="traffic-icon"><i data-lucide="refresh-cw" aria-hidden="true"></i></span>
+            <h3>إعادة تحميل الصفحة</h3><strong>{{ number_format($traffic['pageReloads']) }}</strong>
+            <p>ريفريش، منفصل عن الفتح من رابط</p>
         </article>
         <article class="traffic-metric" data-metric="pricingVisitors">
             <span class="traffic-icon"><i data-lucide="calculator" aria-hidden="true"></i></span>
@@ -33,7 +38,14 @@
             <h3>ضغطوا على واتساب</h3><strong>{{ number_format($traffic['whatsappVisitors']) }}</strong>
             <p>{{ number_format($traffic['whatsappClicks']) }} ضغطة في الفترة</p>
         </article>
+        <article class="traffic-metric" data-metric="visits">
+            <span class="traffic-icon"><i data-lucide="footprints" aria-hidden="true"></i></span>
+            <h3>الزيارات المستقلة</h3><strong>{{ number_format($traffic['reports']['totals']['visits']) }}</strong>
+            <p>جلسات بدأت في الفترة المختارة</p>
+        </article>
     </div>
+    <p class="traffic-range">إجمالي مرات العرض المسجّلة: {{ number_format($traffic['pageViews']) }} · رجوع أو تقدّم بالمتصفح: {{ number_format($traffic['pageBackReturns']) }} · مشاهدات قديمة أو غير مصنّفة: {{ number_format($traffic['pageUnknown']) }}.</p>
+    @include('admin.partials.acquisition-reports', ['reports' => $traffic['reports']])
     <div class="traffic-detail-grid">
         <article class="traffic-panel">
             <h3>حركة الزوار يومياً</h3>
@@ -84,6 +96,7 @@
         <p>الزائر بيتحسب مرة خلال الفترة حسب المتصفح، حتى لو فتح الصفحة أو الحاسبة أكتر من مرة. تغيير الجهاز أو حذف ملفات الارتباط ممكن يخليه يتحسب كزائر جديد. العدد اليومي مش لازم مجموعه يساوي الزوار المميزين للفترة.</p>
         <p>ضغطات واتساب معناها فتح رابط التواصل؛ إرسال الرسالة نفسها من داخل واتساب مش متاح تأكيده من الموقع.</p>
         <p>تسجيل فتح الحاسبة والعدّ التفصيلي لكل زيارة وضغطة بيبدأ مع التحديث ده. السجلات الأقدم متاحة حسب اللي كان متسجّل وقتها، وكان التكرار في نفس الجلسة بيتحسب مرة واحدة.</p>
+        <p>فتح الصفحة من رابط، وإعادة التحميل، والرجوع بالمتصفح أرقام منفصلة حسب البيانات المتاحة من المتصفح. مش بنفترض نوع الفتح للسجلات القديمة.</p>
     </details>
     <div class="traffic-admin-summary"><span>{{ $activeDesignsCount }} تصميم مفعّل من {{ $designsCount }}</span><a href="{{ route('admin.messages.index') }}">{{ $unreadMessagesCount }} رسالة غير مقروءة من {{ $messagesCount }}</a></div>
 </section>

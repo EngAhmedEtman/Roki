@@ -9,7 +9,7 @@
 .traffic-periods a[aria-current] { background: #fff; color: #5147b7; box-shadow: 0 2px 8px #3341550d; }
 .traffic-range { font-size: 12px; color: #64748b; margin: 18px 0 14px; line-height: 2; }
 .traffic-range a { color: #5147b7; text-decoration: underline; text-underline-offset: 3px; padding-block: 10px; }
-.traffic-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.traffic-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .traffic-metric { position: relative; min-width: 0; padding: 24px 20px 20px; background: #fff; border: 1px solid #e4e7ef; border-radius: 20px; box-shadow: 0 5px 20px #33415503; }
 .traffic-icon { display: inline-grid; place-items: center; width: 42px; height: 42px; border-radius: 13px; background: #efedff; color: #685cc6; margin-bottom: 16px; }
 .traffic-icon svg { width: 22px; height: 22px; }
@@ -51,3 +51,23 @@
     .traffic-metric > strong { font-size: 30px; }.traffic-metric h3 { font-size: 12px; }.traffic-icon { margin-bottom: 12px; }.traffic-live { margin: 4px 0 0; }
     .traffic-panel { padding: 18px 14px; }.traffic-daily th, .traffic-daily td { padding-inline: 5px; }.traffic-chart { min-height: 130px; }
 }
+.acquisition-reports { margin: 28px 0; }
+.acquisition-reports .traffic-heading h2 { font-size: 22px; }
+.report-export { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 10px 14px; background: #fff; border: 1px solid #d8d4ed; border-radius: 12px; color: #625a93; font-size: 12px; }
+.report-export svg { width: 16px; height: 16px; }
+.report-rates { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
+.report-rates article { padding: 18px; background: #f5f3fc; border: 1px solid #e1dced; border-radius: 16px; display: grid; gap: 8px; }
+.report-rates span { font-size: 12px; color: #625a79; }.report-rates strong { font-size: 27px; font-weight: 800; }.report-rates small { font-size: 11px; color: #64748b; }
+.report-definition { font-size: 12px; color: #64748b; line-height: 2; margin: 12px 0 20px; }
+.report-device-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.report-device-panel .traffic-source small { display: block; font-size: 11px; color: #64748b; margin-top: 7px; }
+.report-table-panel { margin-top: 18px; }.report-table { width: 100%; border-collapse: collapse; min-width: 570px; margin-top: 16px; text-align: right; font-size: 12px; }
+.report-table th, .report-table td { padding: 12px 10px; border-bottom: 1px solid #eff1f6; font-weight: 500; }
+.report-table thead th { background: #f7f7fc; font-weight: 700; color: #64748b; white-space: nowrap; }.report-table small { display: block; font-size: 10px; color: #64748b; margin-top: 5px; overflow-wrap: anywhere; }
+.report-table th[scope=row] { max-width: 240px; overflow-wrap: anywhere; }.report-rate { color: #176345; background: #edf9f1; border-radius: 7px; padding: 3px 7px; white-space: nowrap; }
+.campaign-builder { margin-top: 18px; }.campaign-builder summary { cursor: pointer; min-height: 44px; font-size: 15px; }.campaign-builder summary span { display: block; color: #64748b; font-size: 12px; margin-top: 7px; }
+.campaign-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 22px; }
+.campaign-builder label { display: grid; gap: 7px; font-size: 12px; color: #475569; font-weight: 700; min-width: 0; }.campaign-builder input, .campaign-builder select { min-height: 44px; width: 100%; min-width: 0; border: 1px solid #d9deea; border-radius: 10px; padding: 10px; font-size: 14px; background: #fff; font-weight: 400; }
+.campaign-output-label { margin-top: 18px; }.campaign-output-label input { font-family: monospace; background: #f8fafc; }.campaign-builder p { color: #64748b; font-size: 12px; line-height: 2; margin-top: 10px; }.campaign-builder button { min-height: 44px; padding: 10px 20px; border-radius: 10px; background: #6255ad; color: white; margin-top: 12px; font-size: 13px; }.campaign-builder button:disabled { opacity: .5; cursor: not-allowed; }
+@media (max-width: 1100px) { .report-device-grid { grid-template-columns: minmax(0, 1fr); }.report-rates { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .acquisition-reports .traffic-heading h2 { font-size: 20px; }.report-rates article { padding: 12px; }.report-rates strong { font-size: 24px; }.campaign-fields { grid-template-columns: minmax(0, 1fr); } }

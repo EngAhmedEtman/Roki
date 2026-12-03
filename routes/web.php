@@ -35,6 +35,7 @@ Route::get('/dashboard', function () {
 
 Route::middleware(['auth', 'active', 'admin'])->prefix('admin')->name('admin.')->group(function () {
     Route::get('/', [AdminController::class, 'index'])->name('dashboard');
+    Route::get('analytics/campaigns.csv', [AdminController::class, 'exportCampaigns'])->name('analytics.campaigns.export');
 
     // Designs
     Route::get('designs/order', [DesignController::class, 'order'])->name('designs.order');

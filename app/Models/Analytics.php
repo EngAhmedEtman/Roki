@@ -16,5 +16,8 @@ class Analytics extends Model
         'ip_address',
         'visitor_id',
         'source',
+        'visit_id',
+        'page_id',
+        'navigation_type',
     ];
 }

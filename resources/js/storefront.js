@@ -1,4 +1,5 @@
 import { setupPricing } from './pricing';
+import { bootstrapUrl, navigationType } from './analytics-client';
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -61,25 +62,34 @@ if (occasionHeading && revealObserver && !reducedMotion.matches) {
 }
 
 // Start visitor tracking separately so the public HTML can be cached safely.
-const sessionReady = fetch(document.body.dataset.sessionUrl, {
+const startTrackingSession = () => fetch(bootstrapUrl(document.body.dataset.sessionUrl, location.href, document.referrer, navigator.maxTouchPoints > 1), {
     credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' },
-}).then(response => response.ok ? response.json() : null).then(data => data?.csrf_token).catch(() => null);
+}).then(response => response.ok ? response.json() : null).catch(() => null);
+let sessionReady = startTrackingSession();
+const newPageId = () => globalThis.crypto?.randomUUID?.() ?? 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const r = Math.floor(Math.random() * 16); return (c === 'x' ? r : (r & 3) | 8).toString(16);
+});
+let pageId = newPageId();
+let currentNavigation = navigationType(performance.getEntriesByType?.('navigation'), performance.navigation?.type);
 
 const track = async (event, value = null, source = null) => {
-    const token = await sessionReady;
-    if (!token) return;
+    const page = { page_id: pageId, navigation_type: currentNavigation };
+    const session = await sessionReady;
+    if (!session?.csrf_token) return;
     fetch(document.body.dataset.trackUrl, {
         method: "POST",
         keepalive: true,
         headers: {
             "Content-Type": "application/json",
             Accept: "application/json",
-            "X-CSRF-TOKEN": token,
+            "X-CSRF-TOKEN": session.csrf_token,
         },
         body: JSON.stringify({
             event,
             value: value == null ? null : String(value),
             source,
+            visit_id: session.visit_id,
+            ...(event === 'page_view' ? page : {}),
         }),
     }).catch(() => {});
 };
@@ -279,6 +289,19 @@ reducedMotion.addEventListener("change", (event) => {
     if (event.matches) layer.remove();
 });
 track("page_view");
+window.addEventListener('pageshow', event => {
+    if (!event.persisted) return;
+    pageId = newPageId();
+    currentNavigation = 'back_forward';
+    sessionReady = startTrackingSession();
+    track('page_view');
+});
+// Qualify engagement after ten visible seconds, without counting time in a hidden tab.
+let visibleSeconds = 0;
+const engagementTimer = setInterval(() => {
+    if (document.hidden) return;
+    if (++visibleSeconds >= 10) { track('engagement'); clearInterval(engagementTimer); }
+}, 1000);
 const sections = new IntersectionObserver(
     (entries) => {
         for (const entry of entries) {
