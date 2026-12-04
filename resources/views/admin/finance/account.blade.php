@@ -1,0 +1,3 @@
+@extends('layouts.admin')
+@section('content')<x-ui.page-header :title="'كشف حساب '.$account->name">@can('reports.export')<a class="ui-button" href="{{ request()->fullUrlWithQuery(['export'=>'csv']) }}">Excel / CSV</a>@endcan<button class="ui-button" onclick="print()">طباعة / PDF</button></x-ui.page-header><x-ui.filters><x-ui.date-range /></x-ui.filters><p>رصيد أول المدة: <x-ui.money :cents="$opening" /> · آخر المدة: <x-ui.money :cents="$running" /></p>@include('admin.finance.ledger-table') @can('accounts.manage')<x-ui.modal title="إضافة رصيد افتتاحي"><x-ui.transaction-form type="opening_balance" /></x-ui.modal>@endcan
+@endsection

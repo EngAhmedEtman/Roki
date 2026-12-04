@@ -1,0 +1,4 @@
+@extends('layouts.admin')
+@section('content')<x-ui.page-header :title="match($mode){'expense'=>'المصروفات','other_income'=>'الإيرادات الأخرى',default=>'تحويل بين الحسابات'}" /><x-ui.card><x-ui.transaction-form :type="$mode" /></x-ui.card>
+@if($mode==='expense')<x-ui.modal title="مصروف دفعه شريك من جيبه">@foreach(\App\Models\Partner::where('is_active',true)->get() as $p)<h3>{{ $p->name }}</h3><x-ui.transaction-form type="partner_paid_expense" :partner="$p->id" />@endforeach</x-ui.modal>@endif
+@can('settings.manage')<x-ui.modal title="إضافة تصنيف"><form method="post" class="ui-form" action="{{ route('admin.categories.store') }}">@csrf<label>الاسم<input name="name" required></label><label>النوع<select name="kind"><option value="expense">مصروف</option><option value="income">إيراد</option></select></label><button class="ui-button">حفظ</button></form></x-ui.modal>@endcan @endsection

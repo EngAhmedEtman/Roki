@@ -1,0 +1,3 @@
+<?php
+
+return ['types' => ['opening_balance' => 'رصيد افتتاحي', 'transfer' => 'تحويل', 'expense' => 'مصروف', 'partner_paid_expense' => 'مصروف من جيب شريك', 'other_income' => 'إيراد آخر', 'order_payment' => 'دفعة طلب', 'courier_receivable' => 'مستحق أراميكس', 'courier_settlement' => 'تسوية أراميكس', 'deposit_refund' => 'رد عربون', 'partner_contribution' => 'مساهمة شريك', 'partner_withdrawal' => 'مسحوبات شريك', 'partner_settlement' => 'تسوية شركاء', 'salary' => 'راتب', 'employee_advance' => 'سلفة موظف', 'advance_deduction' => 'خصم سلفة', 'supplier_payment' => 'دفع مورد', 'custody_shortage' => 'عجز عهدة', 'custody_surplus' => 'زيادة عهدة', 'reversal' => 'عكس حركة']];
