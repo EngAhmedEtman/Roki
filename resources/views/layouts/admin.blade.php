@@ -112,6 +112,7 @@
             <button id="sidebar-close" type="button" class="md:hidden mr-auto p-2 text-white" aria-label="إغلاق القائمة">×</button>
         </div>
         <nav class="flex-1 px-4 py-6 space-y-2 relative z-10">
+            <a href="{{ route('admin.orders.index') }}" class="flex items-center gap-3 px-4 py-3 rounded-xl {{ request()->routeIs('admin.orders.*') ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-800' }}"><i data-lucide="clipboard-list" class="w-5 h-5"></i>الطلبات</a>
             <a href="{{ route('admin.dashboard') }}" class="flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-300 {{ request()->routeIs('admin.dashboard') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-500/30' : 'text-slate-400 hover:text-white hover:bg-slate-800/50' }}">
                 <i data-lucide="layout-dashboard" class="w-5 h-5 transition-transform duration-300 {{ request()->routeIs('admin.dashboard') ? 'scale-110' : '' }}"></i>
                 الرئيسية

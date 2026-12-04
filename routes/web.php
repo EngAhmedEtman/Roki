@@ -4,8 +4,10 @@ use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AnalyticsController;
 use App\Http\Controllers\BrandImageController;
 use App\Http\Controllers\ContactMessageController;
+use App\Http\Controllers\CustomerOrderController;
 use App\Http\Controllers\DesignController;
 use App\Http\Controllers\HomeController;
+use App\Http\Controllers\OrderAttachmentController;
 use App\Http\Controllers\PrintStudioController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SettingController;
@@ -22,6 +24,7 @@ Route::withoutMiddleware([
 ])->group(function () {
     Route::get('/', HomeController::class)->name('home');
     Route::get('/catalog/cards', HomeController::class)->name('catalog.cards');
+    Route::get('/order-files/{attachment}', [OrderAttachmentController::class, 'publicFile'])->whereUuid('attachment')->name('order-files.public');
     Route::get('/brand/logo.webp', [BrandImageController::class, 'logo'])->name('brand.logo');
     Route::get('/brand/preview.jpg', [BrandImageController::class, 'preview'])->name('brand.preview');
     Route::get('/brand/{variant}.png', BrandImageController::class)->whereIn('variant', ['preview', 'favicon'])->name('brand.image');
@@ -36,6 +39,15 @@ Route::get('/dashboard', function () {
 Route::middleware(['auth', 'active', 'admin'])->prefix('admin')->name('admin.')->group(function () {
     Route::get('/', [AdminController::class, 'index'])->name('dashboard');
     Route::get('analytics/campaigns.csv', [AdminController::class, 'exportCampaigns'])->name('analytics.campaigns.export');
+    Route::post('orders/{id}/restore', [CustomerOrderController::class, 'restore'])->whereNumber('id')->name('orders.restore');
+    Route::resource('orders', CustomerOrderController::class);
+    Route::prefix('orders/{order}/files')->name('orders.files.')->group(function () {
+        Route::get('{attachment}/preview', [OrderAttachmentController::class, 'preview'])->name('preview');
+        Route::get('{attachment}/download', [OrderAttachmentController::class, 'download'])->name('download');
+        Route::patch('{attachment}/visibility', [OrderAttachmentController::class, 'visibility'])->name('visibility');
+        Route::delete('{attachment}', [OrderAttachmentController::class, 'archive'])->name('archive');
+        Route::post('{id}/restore', [OrderAttachmentController::class, 'restore'])->whereUuid('id')->name('restore');
+    });
 
     // Designs
     Route::get('designs/order', [DesignController::class, 'order'])->name('designs.order');

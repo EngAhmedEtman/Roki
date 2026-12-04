@@ -19,3 +19,5 @@ For recovery, enter maintenance mode, restore the recorded source revision and m
 Contact settings and the logo are managed at `/admin/settings`. Design image migration retains original paths and creates media records for existing uploads.
 
 The print editor lives at `/admin/print-studio`. Original print backgrounds and image layers are private files under `storage/app/private/print-studio`, included in `print-studio-assets.tar.gz` backups when present. Restore that archive alongside the matching SQLite snapshot. Never move print assets into the public uploads directory.
+
+Customer orders live at `/admin/orders`. Original uploaded images and PDFs are stored under `storage/app/private/orders`; deployments also back them up as `order-files.tar.gz`. Restore that archive alongside the matching database. Public file links use opaque IDs and expose only files explicitly marked public; customer records, pricing, and revision history require an active administrator. Archived orders and attachments retain their originals and can be restored from the dashboard.

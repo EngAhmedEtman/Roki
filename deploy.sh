@@ -27,6 +27,9 @@ git rev-parse HEAD > "$RELEASE_BACKUP/revision.txt"
 git archive HEAD | gzip > "$RELEASE_BACKUP/source.tar.gz"
 cp .env "$RELEASE_BACKUP/environment.env"
 tar -czf "$RELEASE_BACKUP/uploads.tar.gz" storage/app/public
+if [ -d storage/app/private/orders ]; then
+    tar -czf "$RELEASE_BACKUP/order-files.tar.gz" storage/app/private/orders
+fi
 if [ -d storage/app/private/print-studio ]; then
     tar -czf "$RELEASE_BACKUP/print-studio-assets.tar.gz" storage/app/private/print-studio
 fi

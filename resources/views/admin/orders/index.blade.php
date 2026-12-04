@@ -1,0 +1,16 @@
+@extends('layouts.admin')
+@section('breadcrumbs')<span>الطلبات</span>@endsection
+@section('content')
+<div class="orders-page">
+    <header class="orders-heading"><div><p class="orders-eyebrow">كل تفاصيل العميل في مكان واحد</p><h1>طلبات العملاء</h1><p>تابع التجهيز والشحن والمدفوعات، وارجع للملفات الأصلية وقت ما تحتاج.</p></div><a class="orders-button primary" href="{{ route('admin.orders.create') }}">+ طلب جديد</a></header>
+    <div class="orders-stats"><article><span>طلبات تحت التنفيذ</span><strong>{{ $stats['active'] }}</strong></article><article><span>ميعاد تسليمها اليوم</span><strong>{{ $stats['today'] }}</strong></article><article><span>المتبقي تحصيله — كل الطلبات غير الملغاة</span><strong>{{ \App\Models\CustomerOrder::money((int) $stats['balance']) }}</strong></article></div>
+    <form class="orders-filters" method="GET"><label>ابحث عن طلب<input name="q" value="{{ $filters['q'] ?? '' }}" placeholder="رقم الطلب، العميل، التليفون، كود أراميكس"></label><label>الحالة<select name="status"><option value="">كل الحالات</option>@foreach(\App\Models\CustomerOrder::STATUSES as $value => $label)<option value="{{ $value }}" @selected(($filters['status'] ?? '') === $value)>{{ $label }}</option>@endforeach</select></label><label class="orders-check"><input type="checkbox" name="archived" value="1" @checked(request()->boolean('archived'))> الأرشيف</label><label class="orders-check"><input type="checkbox" name="overdue" value="1" @checked(request()->boolean('overdue'))> متأخر عن التسليم</label><button class="orders-button" type="submit">عرض النتائج</button><a href="{{ route('admin.orders.index') }}">مسح الفلاتر</a></form>
+    <div class="orders-list">
+        @forelse($orders as $order)
+            <article class="order-list-card"><div><div class="order-list-title"><strong>{{ $order->code }}</strong><span class="order-status status-{{ $order->status }}">{{ \App\Models\CustomerOrder::STATUSES[$order->status] }}</span>@if($order->trashed())<span class="order-status">مؤرشف</span>@endif</div><h2>{{ $order->customer_name }}</h2><p dir="ltr">{{ $order->phone }}</p><p>{{ $order->items->sum('quantity') }} كارت · {{ $order->items->count() }} نوع</p></div><div class="order-list-details"><p>الإجمالي <strong>{{ \App\Models\CustomerOrder::money($order->total_cents) }}</strong></p><p>المتبقي <strong>{{ \App\Models\CustomerOrder::money($order->balance_cents) }}</strong></p><p>أراميكس: {{ $order->aramex_code ?: 'لم يُحدد' }}</p><p>التسليم: {{ $order->delivery_date?->format('d/m/Y') ?? 'لم يُحدد' }}</p><small>أُضيف {{ $order->created_at->timezone('Africa/Cairo')->format('d/m/Y h:i A') }}</small></div><div class="order-list-actions">@if($order->trashed())<form method="POST" action="{{ route('admin.orders.restore', $order->id) }}">@csrf<button class="orders-button primary">استرجاع الطلب</button></form>@else<a class="orders-button primary" href="{{ route('admin.orders.show', $order) }}">تفاصيل الطلب</a><a class="orders-button" href="{{ route('admin.orders.edit', $order) }}">تعديل</a>@endif</div></article>
+        @empty<div class="orders-empty"><h2>مفيش طلبات في العرض ده</h2><p>أضف أول طلب أو غيّر الفلاتر، وهتلاقي تفاصيله ومرفقاته هنا.</p></div>@endforelse
+    </div>
+    <div class="orders-pagination">{{ $orders->links() }}</div>
+</div>
+@endsection
+@push('scripts')@vite('resources/js/orders.js')@endpush

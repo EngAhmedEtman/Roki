@@ -1,0 +1,165 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\CustomerOrder;
+use App\Models\Design;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+class CustomerOrdersTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function admin(): void
+    {
+        $this->actingAs(User::factory()->create(['is_active' => true, 'is_admin' => true]));
+    }
+
+    private function payload(): array
+    {
+        return ['customer_name' => 'عميل التجربة', 'phone' => '٠١٠ ١٢٣٤٥٦٧٨', 'alternate_phone' => '', 'address' => 'القاهرة، شارع الاختبار، عقار 1، شقة 2',
+            'aramex_code' => '', 'status' => 'new', 'discount' => '12.50', 'shipping' => '70', 'paid' => '200', 'notes' => 'تفاصيل مخصصة',
+            'items' => [['title' => 'كارت أزرق', 'quantity' => 100, 'unit_price' => '7.50'], ['title' => 'كارت أخضر', 'quantity' => 50, 'unit_price' => '2.25']]];
+    }
+
+    public function test_orders_are_admin_only_and_totals_are_recalculated_with_exact_money_and_automatic_date(): void
+    {
+        $this->get('/admin/orders')->assertRedirect('/login');
+        $this->actingAs(User::factory()->create(['is_active' => true, 'is_admin' => false]))->get('/admin/orders')->assertForbidden();
+        $this->admin();
+        $this->post('/admin/orders', $this->payload() + ['total_cents' => 1, 'created_at' => '1990-01-01'])->assertSessionHasNoErrors()->assertRedirect();
+        $order = CustomerOrder::firstOrFail();
+        $this->assertSame('01012345678', $order->phone);
+        $this->assertSame(86250, $order->subtotal_cents);
+        $this->assertSame(92000, $order->total_cents);
+        $this->assertSame(72000, $order->balance_cents);
+        $this->assertSame(today()->format('Y-m-d'), $order->created_at->format('Y-m-d'));
+        $this->assertCount(2, $order->items);
+        $this->assertSame(1, $order->version);
+        $this->assertCount(1, $order->revisions);
+        $this->get('/admin/orders/'.$order->id)->assertOk()->assertSee($order->code)->assertSee('الباقي المراد تحصيله')->assertSee('سجل التعديلات');
+        $this->get('/admin/orders/'.$order->id.'/edit')->assertOk();
+        $this->get('/admin/orders?q='.$order->code)->assertOk()->assertSee('عميل التجربة');
+    }
+
+    public function test_images_have_public_links_and_original_pdf_bytes_remain_private_until_explicitly_shared(): void
+    {
+        Storage::fake('local');
+        $this->admin();
+        $data = $this->payload();
+        $image = UploadedFile::fake()->image('original.png', 1200, 1800);
+        $imageBytes = file_get_contents($image->getRealPath());
+        $pdfBytes = "%PDF-1.4\n% Original customer PDF unchanged\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n";
+        $data['items'][0]['image'] = $image;
+        $data['items'][0]['pdf'] = UploadedFile::fake()->createWithContent('customer-original.pdf', $pdfBytes);
+        $this->post('/admin/orders', $data)->assertSessionHasNoErrors();
+        $order = CustomerOrder::firstOrFail();
+        $image = $order->attachments()->where('kind', 'image')->firstOrFail();
+        $pdf = $order->attachments()->where('kind', 'pdf')->firstOrFail();
+        $this->assertSame($imageBytes, Storage::disk('local')->get($image->path));
+        $this->assertSame($pdfBytes, Storage::disk('local')->get($pdf->path));
+        $this->assertSame(hash('sha256', $pdfBytes), $pdf->sha256);
+        $this->assertTrue($image->is_public);
+        $this->assertFalse($pdf->is_public);
+        $download = $this->get(route('admin.orders.files.download', [$order, $pdf]))->assertOk()->assertDownload('customer-original.pdf');
+        $this->assertSame($pdfBytes, file_get_contents($download->baseResponse->getFile()->getPathname()));
+        $this->get(route('order-files.public', $pdf))->assertNotFound();
+        $this->patch(route('admin.orders.files.visibility', [$order, $pdf]), ['is_public' => 1])->assertRedirect();
+        $this->app['auth']->forgetGuards();
+        $publicImage = $this->get(route('order-files.public', $image))->assertOk()->assertHeader('Content-Type', 'image/png');
+        $this->assertEmpty($publicImage->headers->getCookies());
+        $this->get(route('order-files.public', $pdf))->assertOk()->assertDownload('customer-original.pdf');
+        $this->get(route('admin.orders.show', $order))->assertRedirect('/login');
+    }
+
+    public function test_later_aramex_edits_keep_prior_snapshots_and_stale_edits_are_rejected(): void
+    {
+        $this->admin();
+        $this->post('/admin/orders', $this->payload())->assertSessionHasNoErrors();
+        $order = CustomerOrder::firstOrFail();
+        $data = $this->payload();
+        $data['version'] = 1;
+        $data['aramex_code'] = 'ARAMEX-123';
+        $data['status'] = 'shipped';
+        $data['items'][0]['id'] = $order->items[0]->id;
+        $data['items'][1]['id'] = $order->items[1]->id;
+        $this->put('/admin/orders/'.$order->id, $data)->assertSessionHasNoErrors();
+        $this->assertSame('ARAMEX-123', $order->fresh()->aramex_code);
+        $this->assertSame(2, $order->fresh()->version);
+        $this->assertCount(2, $order->revisions()->get());
+        $this->assertNull($order->revisions()->where('version', 1)->first()->snapshot['aramex_code']);
+        $data['customer_name'] = 'تعديل قديم';
+        $this->put('/admin/orders/'.$order->id, $data)->assertSessionHasErrors('version');
+        $this->assertSame('عميل التجربة', $order->fresh()->customer_name);
+    }
+
+    public function test_invalid_money_and_uploads_cannot_create_partial_orders(): void
+    {
+        Storage::fake('local');
+        $this->admin();
+        foreach ([['discount' => '1000'], ['paid' => '9999'], ['shipping' => '-1'], ['paid' => '1.234']] as $change) {
+            $this->post('/admin/orders', array_replace($this->payload(), $change))->assertSessionHasErrors();
+            $this->assertDatabaseCount('customer_orders', 0);
+        }
+        $data = $this->payload();
+        $badPdf = UploadedFile::fake()->createWithContent('bad.pdf', '<script>alert(1)</script>');
+        $data['items'][0]['pdf'] = new UploadedFile($badPdf->getRealPath(), 'bad.pdf', null, null, true);
+        $this->post('/admin/orders', $data)->assertSessionHasErrors('items.0.pdf');
+        $this->assertDatabaseCount('customer_orders', 0);
+        $data = $this->payload();
+        $data['items'][0]['image'] = UploadedFile::fake()->createWithContent('bad.svg', '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+        $this->post('/admin/orders', $data)->assertSessionHasErrors('items.0.image');
+    }
+
+    public function test_archiving_orders_and_files_is_recoverable_and_file_access_is_scoped_to_its_order(): void
+    {
+        Storage::fake('local');
+        $this->admin();
+        $data = $this->payload();
+        $data['items'][0]['image'] = UploadedFile::fake()->image('card.jpg');
+        $this->post('/admin/orders', $data)->assertSessionHasNoErrors();
+        $order = CustomerOrder::firstOrFail();
+        $file = $order->attachments()->firstOrFail();
+        $this->post('/admin/orders', $this->payload())->assertSessionHasNoErrors();
+        $other = CustomerOrder::latest('id')->firstOrFail();
+        $this->get(route('admin.orders.files.download', [$other, $file]))->assertNotFound();
+        $this->delete(route('admin.orders.files.archive', [$order, $file]))->assertRedirect();
+        $this->get(route('order-files.public', $file))->assertNotFound();
+        Storage::disk('local')->assertExists($file->path);
+        $this->post(route('admin.orders.files.restore', [$order, $file->id]))->assertRedirect();
+        $this->get(route('order-files.public', $file))->assertOk();
+        $this->delete('/admin/orders/'.$order->id)->assertRedirect('/admin/orders');
+        $this->assertSoftDeleted($order);
+        Storage::disk('local')->assertExists($file->path);
+        $this->get('/admin/orders/'.$order->id)->assertNotFound();
+        $this->post('/admin/orders/'.$order->id.'/restore')->assertRedirect();
+        $this->get('/admin/orders/'.$order->id)->assertOk();
+    }
+
+    public function test_catalog_references_are_frozen_and_uploads_survive_removing_an_item(): void
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+        $this->admin();
+        $source = UploadedFile::fake()->image('catalog.png');
+        $bytes = file_get_contents($source->getRealPath());
+        Storage::disk('public')->put('designs/catalog.png', $bytes);
+        $design = Design::create(['title' => '1000', 'image' => 'designs/catalog.png']);
+        $data = $this->payload();
+        $data['items'][0]['design_id'] = $design->id;
+        $this->post('/admin/orders', $data)->assertSessionHasNoErrors();
+        $order = CustomerOrder::firstOrFail();
+        $file = $order->attachments()->firstOrFail();
+        Storage::disk('public')->delete('designs/catalog.png');
+        $this->assertSame($bytes, Storage::disk('local')->get($file->path));
+        $data['version'] = 1;
+        $data['items'] = [['id' => $order->items[1]->id, 'title' => 'كارت أخضر', 'quantity' => 500, 'unit_price' => '2.25']];
+        $this->put('/admin/orders/'.$order->id, $data)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('order_attachments', ['id' => $file->id, 'customer_order_item_id' => null]);
+        Storage::disk('local')->assertExists($file->path);
+    }
+}
