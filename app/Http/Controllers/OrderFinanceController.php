@@ -36,10 +36,14 @@ class OrderFinanceController extends Controller
 
     public function status(Request $r, CustomerOrder $order, OrderFinanceService $s)
     {
-        $d = $r->validate(['status' => 'required|in:ready,shipped,delivered,cancelled,revert', 'occurred_on' => 'required|date_format:Y-m-d', 'account_id' => 'nullable|exists:accounts,id', 'deposit' => 'nullable|in:refund,forfeit', 'reason' => 'nullable|string|max:3000', 'idempotency_key' => 'required|uuid']);
+        $d = $r->validate(['status' => 'required|in:ready,shipped,delivered,cancelled,revert', 'occurred_on' => 'required|date_format:Y-m-d', 'account_id' => 'nullable|exists:accounts,id', 'deposit' => 'nullable|in:refund,forfeit', 'reason' => 'nullable|string|max:3000', 'idempotency_key' => 'required|uuid', 'courier_cost' => ['nullable', 'regex:/^\d{1,8}(\.\d{1,2})?$/D'], 'courier_cost_account_id' => 'nullable|exists:accounts,id']);
         DB::transaction(function () use ($r, $order, $s, $d) {
             $order = CustomerOrder::lockForUpdate()->findOrFail($order->id);
             $s->assertMutable($order);
+            // Shipping or delivering with Aramex is when the owner knows what Aramex charged for this order.
+            if (in_array($d['status'], ['shipped', 'delivered'], true) && ($d['courier_cost'] ?? '') !== '' && $r->user()->can('orders.view_costs')) {
+                $s->setCourierCost($order, Money::parse($d['courier_cost']), isset($d['courier_cost_account_id']) ? (int) $d['courier_cost_account_id'] : null, $d['occurred_on']);
+            }
             if (! empty($d['account_id'])) {
                 $this->accountScope($r, (int) $d['account_id']);
             }match ($d['status']) {

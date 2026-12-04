@@ -71,7 +71,8 @@ class ReportService
         $s = array_map('intval', $s);
         $s['products'] = (int) CustomerOrderItem::where('kind', 'product')->whereIn('customer_order_id', clone $ids)->selectRaw('COALESCE(SUM(quantity * unit_cost_cents),0) AS cost')->value('cost');
         $s['supplies'] = (int) OrderSupply::whereIn('customer_order_id', clone $ids)->selectRaw('COALESCE(SUM(quantity * unit_cost_cents),0) AS cost')->value('cost');
-        $s['printing'] = (int) SupplierBill::where('type', 'print')->whereIn('customer_order_id', clone $ids)->sum('amount_cents');
+        // The printed lines' cost counts even when no print shop bill was recorded for the order.
+        $s['printing'] = (int) (clone $q)->sum('print_cost_cents') + (int) SupplierBill::where('type', 'print')->whereIn('customer_order_id', (clone $q)->where('print_cost_cents', 0)->select('id'))->sum('amount_cents');
         $s['direct'] = (int) LedgerTransaction::effective()->whereIn('type', ['expense', 'partner_paid_expense'])->whereIn('customer_order_id', clone $ids)->sum('amount_cents');
         $s['commissions'] = (int) CustomerOrder::withTrashed()->whereIn('id', clone $ids)->sum('commission_cents');
         $s['gross_profit'] = $s['revenue'] - $s['products'] - $s['supplies'] - $s['printing'] - $s['direct'] - $s['commissions'];

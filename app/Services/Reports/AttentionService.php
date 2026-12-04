@@ -21,9 +21,9 @@ class AttentionService
     {
         $rows = [];
         $today = CairoDate::today();
-        $add = function ($count, $label, $route) use (&$rows) {
+        $add = function ($count, $label, $route, array $params = []) use (&$rows) {
             if ($count) {
-                $rows[] = ['count' => $count, 'label' => $label, 'url' => route($route)];
+                $rows[] = ['count' => $count, 'label' => $label, 'url' => route($route, $params)];
             }
         };
         if ($user->can('orders.view')) {
@@ -32,6 +32,9 @@ class AttentionService
                 $q->forEmployee($user->employee?->id);
             }
             $add($q->count(), 'طلبات متأخرة', 'admin.orders.index');
+        }
+        if ($user->can('orders.view_costs')) {
+            $add(CustomerOrder::missingCourierCost()->count(), 'طلبات اتشحنت ومتسجلش شحن أراميكس بتاعها', 'admin.orders.index', ['no_courier_cost' => 1]);
         }
         if ($user->can('courier.view')) {
             $days = (int) (Setting::where('key', 'courier_aging_warn_days')->value('value') ?? 5);

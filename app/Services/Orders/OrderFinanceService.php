@@ -159,12 +159,43 @@ class OrderFinanceService
         });
     }
 
+    /**
+     * What the courier charged us to ship this order (not what the customer paid for shipping).
+     * Recorded once per order as a shipping expense linked to it; changing it reverses the old entry.
+     */
+    public function setCourierCost(CustomerOrder $order, int $cents, ?int $account, ?string $date = null, string $reason = 'تعديل شحن الطلب'): void
+    {
+        if ($cents < 0) {
+            throw ValidationException::withMessages(['courier_cost' => 'تكلفة الشحن مش ممكن تبقى بالسالب.']);
+        }
+        $category = LedgerCategory::where('key', 'shipping')->value('id');
+        $old = $order->transactions()->effective()->where('type', 'expense')->where('ledger_category_id', $category)->first();
+        if ($old && $old->amount_cents === $cents && (int) $old->from_account_id === (int) $account) {
+            return;
+        }
+        if ($cents > 0 && ! $account) {
+            throw ValidationException::withMessages(['courier_cost_account_id' => 'حدد دفعت شحن أراميكس من أنهي حساب.']);
+        }
+        if ($old) {
+            $this->ledger->reverse($old, $reason);
+        }
+        if ($cents > 0) {
+            $this->ledger->record('expense', array_filter(['customer_order_id' => $order->id, 'ledger_category_id' => $category, 'from_account_id' => $account, 'amount_cents' => $cents, 'occurred_on' => $date, 'notes' => 'شحن أراميكس '.$order->code], fn ($v) => $v !== null));
+        }
+    }
+
+    public function courierCost(CustomerOrder $order): ?LedgerTransaction
+    {
+        return $order->transactions()->effective()->where('type', 'expense')->whereHas('category', fn ($q) => $q->where('key', 'shipping'))->first();
+    }
+
     public function profitability(CustomerOrder $order): array
     {
         // Before the order uses its products the product's current cost is shown as an estimate.
         $product = (int) \App\Models\CustomerOrderItem::query()->where('customer_order_items.customer_order_id', $order->id)->where('customer_order_items.kind', 'product')->leftJoin('products', 'products.id', '=', 'customer_order_items.product_id')->selectRaw('COALESCE(SUM(customer_order_items.quantity * COALESCE(customer_order_items.unit_cost_cents, products.cost_cents, 0)),0) AS cost')->value('cost');
         $supplies = (int) $order->supplies()->leftJoin('products', 'products.id', '=', 'order_supplies.product_id')->selectRaw('COALESCE(SUM(order_supplies.quantity * COALESCE(order_supplies.unit_cost_cents, products.cost_cents, 0)),0) AS cost')->value('cost');
-        $print = (int) SupplierBill::where('customer_order_id', $order->id)->where('type', 'print')->sum('amount_cents');
+        // Cards and stickers cost what their lines say, whether or not a print shop was picked for the bill.
+        $print = (int) $order->print_cost_cents ?: (int) SupplierBill::where('customer_order_id', $order->id)->where('type', 'print')->sum('amount_cents');
         $direct = (int) $order->transactions()->effective()->whereIn('type', ['expense', 'partner_paid_expense'])->sum('amount_cents');
 
         $commission = (int) ($order->commission_cents ?? ($order->delivered_on ? 0 : (app(CommissionService::class)->calculate($order) ?? 0)));

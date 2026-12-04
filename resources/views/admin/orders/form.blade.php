@@ -3,14 +3,14 @@
 @section('breadcrumbs')<a href="{{ route('admin.orders.index') }}">الطلبات</a><span> / {{ $order->exists ? $order->code : 'طلب جديد' }}</span>@endsection
 @section('content')
 @php
-    $rows = old('items', $order->exists ? $order->items->map(fn ($item) => ['id' => $item->id, 'kind' => $item->kind, 'product_id' => $item->product_id, 'design_id' => $item->design_id, 'title' => $item->title, 'quantity' => $item->quantity, 'unit_price' => \App\Support\Money::number($item->unit_price_cents), 'unit_cost' => $item->isPrinted() && $item->unit_cost_cents !== null ? \App\Support\Money::number($item->unit_cost_cents) : '', 'notes' => $item->notes])->all() : [['quantity' => 50]]);
+    $rows = old('items', $order->exists ? $order->items->map(fn ($item) => ['id' => $item->id, 'kind' => $item->kind, 'product_id' => $item->product_id, 'design_id' => $item->design_id, 'title' => $item->title, 'quantity' => $item->quantity, 'unit_price' => \App\Support\Money::number($item->unit_price_cents), 'unit_cost' => $item->unit_cost_cents !== null ? \App\Support\Money::number($item->unit_cost_cents) : '', 'notes' => $item->notes])->all() : [['quantity' => 50]]);
     $products = \App\Models\Product::where('is_active', true)->orderBy('name')->get();
     $pdfs = $order->attachments->where('kind', 'pdf');
 @endphp
 <div class="orders-page orders-compact">
     <header class="orders-heading"><div><h1>{{ $order->exists ? $order->code.' — '.$order->customer_name : 'طلب جديد' }}</h1><p>{{ $order->exists ? $order->created_at->timezone('Africa/Cairo')->format('d/m/Y h:i A') : 'التاريخ ورقم الطلب بيتسجلوا تلقائيًا' }}</p></div><a class="orders-button" href="{{ $order->exists ? route('admin.orders.show', $order) : route('admin.orders.index') }}">رجوع</a></header>
     @if($errors->any())<div class="orders-errors" role="alert"><strong>راجع البيانات:</strong><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul><p>أعد اختيار الملفات الجديدة قبل الحفظ.</p></div>@endif
-    <form id="customer-order-form" method="POST" enctype="multipart/form-data" action="{{ $order->exists ? route('admin.orders.update', $order) : route('admin.orders.store') }}">
+    <form id="customer-order-form" @can('orders.view_costs') data-costs="{{ json_encode(['design' => (int) \App\Models\Setting::where('key', 'card_print_cost_cents')->value('value'), 'sticker' => (int) \App\Models\Setting::where('key', 'sticker_print_cost_cents')->value('value')]) }}" @endcan method="POST" enctype="multipart/form-data" action="{{ $order->exists ? route('admin.orders.update', $order) : route('admin.orders.store') }}">
         @csrf <input type="hidden" name="idempotency_key" value="{{ old('idempotency_key',(string) \Illuminate\Support\Str::uuid()) }}"> @if($order->exists)@method('PUT')<input type="hidden" name="version" value="{{ old('version', $order->version) }}">@endif
         <section class="orders-panel"><h2>العميل والتوصيل</h2><div class="orders-fields order-customer-fields">
             <label>اسم العميل<input name="customer_name" value="{{ old('customer_name', $order->customer_name) }}" maxlength="200" required autocomplete="name"></label>
@@ -41,6 +41,13 @@
                 <label>الشحن<input type="text" data-money name="shipping" value="{{ old('shipping', \App\Support\Money::number($order->shipping_cents ?? 0)) }}" min="0" step="0.01" required list="order-shipping-rates" inputmode="decimal"><datalist id="order-shipping-rates">@foreach($pricing['shippingRates'] as $rate)<option value="{{ $rate['cents'] / 100 }}">{{ $rate['label'] }}</option>@endforeach</datalist></label>
                 <label>العربون / إجمالي المدفوع<input @readonly($order->exists) type="text" data-money name="paid" value="{{ old('paid', \App\Support\Money::number($order->paid_cents ?? 0)) }}" min="0" step="0.01" required inputmode="decimal"></label>
             </div><aside class="order-receipt" aria-label="ملخص الحساب"><dl>@foreach(['subtotal' => 'قيمة البنود', 'discount' => 'الخصم', 'shipping' => 'الشحن', 'total' => 'الإجمالي', 'paid' => 'المدفوع', 'balance' => 'الباقي المراد تحصيله'] as $key => $label)<div @class(['receipt-total' => $key === 'total', 'receipt-balance' => $key === 'balance'])><dt>{{ $label }}</dt><dd id="order-{{ $key }}">—</dd></div>@endforeach</dl><p id="order-money-error" class="orders-inline-error" role="status"></p></aside></div>
+            @can('orders.view_costs')
+                <div class="order-profit-preview" aria-live="polite">
+                    <h3>ربحك من الأوردر ده <small>(ليك بس — العميل مابيشوفهوش)</small></h3>
+                    <dl id="order-profit-preview"></dl>
+                    <p class="orders-help">كل تكلفة بتتاخد تلقائي (سعر تكلفة المنتج، وسعر الطباعة من الإعدادات)، وتقدر تغيّرها للأوردر ده من "التكلفة" في كل بند. ده ربح الأوردر قبل مصروفاتك العامة والرواتب.</p>
+                </div>
+            @endcan
         </section>
         <div class="orders-save-bar"><strong id="order-save-total">—</strong><button class="orders-button primary" type="submit" id="save-customer-order">{{ $order->exists ? 'حفظ التعديلات' : 'حفظ الطلب' }}</button></div>
     </form>

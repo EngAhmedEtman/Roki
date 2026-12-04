@@ -151,13 +151,17 @@ class CustomerOrderService
                     $item->fill(collect($row)->only(['quantity', 'notes'])->all());
                     $item->kind = $kind;
                     $productId = $kind === 'product' ? ($row['product_id'] ?? null) : null;
+                    // Each cost is automatic (the product's cost price, or the print price in the settings)
+                    // unless whoever can see costs typed a price for this order; an empty field means automatic.
+                    $typed = $canSeeCosts && array_key_exists('unit_cost', $row);
                     if ($kind === 'product') {
-                        // Product cost is taken from the product when the order uses it.
-                        if ($item->product_id != $productId || $kindChanged) {
+                        if ($typed) {
+                            $item->unit_cost_cents = ($row['unit_cost'] ?? '') !== '' ? self::cents($row['unit_cost']) : null;
+                        } elseif ($item->product_id != $productId || $kindChanged) {
                             $item->unit_cost_cents = null;
                         }
-                    } elseif ($canSeeCosts && isset($row['unit_cost']) && $row['unit_cost'] !== '') {
-                        $item->unit_cost_cents = self::cents($row['unit_cost']);
+                    } elseif ($typed) {
+                        $item->unit_cost_cents = ($row['unit_cost'] ?? '') !== '' ? self::cents($row['unit_cost']) : $printDefaults[$kind];
                     } elseif ($item->unit_cost_cents === null || $kindChanged) {
                         $item->unit_cost_cents = $printDefaults[$kind];
                     }
@@ -198,7 +202,10 @@ class CustomerOrderService
                     $oldCosts = $order->supplies()->pluck('unit_cost_cents', 'product_id');
                     $order->supplies()->delete();
                     foreach ($supplyRows as $supply) {
-                        $order->supplies()->create(['product_id' => (int) $supply['product_id'], 'quantity' => (int) $supply['quantity'], 'unit_cost_cents' => $oldCosts[$supply['product_id']] ?? null]);
+                        $cost = $canSeeCosts && array_key_exists('unit_cost', $supply)
+                            ? (($supply['unit_cost'] ?? '') !== '' ? self::cents($supply['unit_cost']) : null)
+                            : ($oldCosts[$supply['product_id']] ?? null);
+                        $order->supplies()->create(['product_id' => (int) $supply['product_id'], 'quantity' => (int) $supply['quantity'], 'unit_cost_cents' => $cost]);
                     }
                 }
                 app(PurchaseService::class)->printBill($order);
@@ -210,18 +217,8 @@ class CustomerOrderService
                     abort_unless(auth()->user()?->canReceiveInto($account), 403);
                     $finance->recordPayment($order, $paid, $account->id, CairoDate::today(), $data['idempotency_key']);
                 }
-                if (isset($data['actual_shipping']) && auth()->user()?->can('orders.view_costs')) {
-                    $cost = self::cents($data['actual_shipping']);
-                    $category = LedgerCategory::where('key', 'shipping')->value('id');
-                    $old = $order->transactions()->effective()->where('type', 'expense')->where('ledger_category_id', $category)->first();
-                    if (! $old || $old->amount_cents !== $cost || $old->from_account_id != ($data['shipping_account_id'] ?? null)) {
-                        if ($old) {
-                            app(LedgerService::class)->reverse($old, 'تعديل شحن الطلب');
-                        }
-                        if ($cost > 0) {
-                            app(LedgerService::class)->record('expense', ['customer_order_id' => $order->id, 'ledger_category_id' => $category, 'from_account_id' => $data['shipping_account_id'] ?? null, 'amount_cents' => $cost]);
-                        }
-                    }
+                if (array_key_exists('actual_shipping', $data) && auth()->user()?->can('orders.view_costs')) {
+                    $finance->setCourierCost($order, self::cents($data['actual_shipping'] ?? '0'), isset($data['shipping_account_id']) ? (int) $data['shipping_account_id'] : null, CairoDate::today());
                 }
                 if ($order->stock_deducted_at || in_array($desiredStatus, ['ready', 'shipped', 'delivered', 'completed'], true)) {
                     app(InventoryService::class)->deductForOrder($order);

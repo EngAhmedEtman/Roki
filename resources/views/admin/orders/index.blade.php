@@ -30,6 +30,7 @@
             <div class="flex gap-3">
                 <label class="check"><input type="checkbox" name="overdue" value="1" @checked(request()->boolean('overdue'))> متأخر</label>
                 <label class="check"><input type="checkbox" name="archived" value="1" @checked(request()->boolean('archived'))> الأرشيف</label>
+                @can('orders.view_costs')<label class="check"><input type="checkbox" name="no_courier_cost" value="1" @checked(request()->boolean('no_courier_cost'))> ناقصها شحن أراميكس</label>@endcan
             </div>
         </div>
     </x-ui.filters>

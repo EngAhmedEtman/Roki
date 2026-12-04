@@ -16,7 +16,7 @@ class CustomerOrderController extends Controller
 {
     public function index(Request $request)
     {
-        $filters = $request->validate(['q' => 'nullable|string|max:100', 'status' => ['nullable', Rule::in(array_keys(CustomerOrder::STATUSES))], 'archived' => 'nullable|boolean', 'overdue' => 'nullable|boolean', 'payment_status' => ['nullable', Rule::in(array_keys(CustomerOrder::PAYMENT_STATUSES))], 'source' => ['nullable', Rule::in(array_keys(CustomerOrder::SOURCES))], 'delivery_method' => 'nullable|in:aramex,employee,pickup', 'sales_employee_id' => 'nullable|integer']);
+        $filters = $request->validate(['q' => 'nullable|string|max:100', 'status' => ['nullable', Rule::in(array_keys(CustomerOrder::STATUSES))], 'archived' => 'nullable|boolean', 'overdue' => 'nullable|boolean', 'payment_status' => ['nullable', Rule::in(array_keys(CustomerOrder::PAYMENT_STATUSES))], 'source' => ['nullable', Rule::in(array_keys(CustomerOrder::SOURCES))], 'delivery_method' => 'nullable|in:aramex,employee,pickup', 'sales_employee_id' => 'nullable|integer', 'no_courier_cost' => 'nullable|boolean']);
         $query = CustomerOrder::query();
         if ($request->user()->restrictToOwnCustody()) {
             $query->forEmployee($request->user()->employee?->id);
@@ -38,6 +38,9 @@ class CustomerOrderController extends Controller
                     $query->orWhere('id', $id);
                 }
             });
+        }
+        if ($request->boolean('no_courier_cost') && $request->user()->can('orders.view_costs')) {
+            $query->missingCourierCost();
         }
         if (($filters['sales_employee_id'] ?? null) && $request->user()->can('employees.view')) {
             $query->where('sales_employee_id', $filters['sales_employee_id']);

@@ -29,6 +29,14 @@ class CustomerOrder extends Model
     }
 
     /** Orders an employee works on: the ones they took (sales) or deliver themselves. */
+    /** Aramex orders that left the shop while what Aramex charged us for them is still unrecorded. */
+    public function scopeMissingCourierCost($query)
+    {
+        return $query->where('delivery_method', 'aramex')->whereNull('cancelled_at')
+            ->where(fn ($q) => $q->whereIn('status', ['shipped', 'delivered', 'completed'])->orWhereNotNull('delivered_on'))
+            ->whereDoesntHave('transactions', fn ($q) => $q->effective()->where('type', 'expense')->whereHas('category', fn ($c) => $c->where('key', 'shipping')));
+    }
+
     public function scopeForEmployee($query, ?int $employee)
     {
         return $query->where(fn ($q) => $q->where('sales_employee_id', $employee ?? 0)->orWhere('delivery_employee_id', $employee ?? 0));

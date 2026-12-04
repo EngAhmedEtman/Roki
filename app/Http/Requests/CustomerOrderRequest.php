@@ -51,6 +51,18 @@ class CustomerOrderRequest extends FormRequest
             }
         }
         $values['items'] = $items;
+        if (is_array($this->input('supplies'))) {
+            $supplies = $this->input('supplies');
+            foreach ($supplies as &$supply) {
+                if (! $this->user()?->can('orders.view_costs')) {
+                    unset($supply['unit_cost']);
+                } elseif (array_key_exists('unit_cost', (array) $supply)) {
+                    $supply['unit_cost'] = trim((string) $supply['unit_cost']) === '' ? null : Money::normalize((string) $supply['unit_cost']);
+                }
+            }
+            unset($supply);
+            $values['supplies'] = $supplies;
+        }
         $this->merge($values);
     }
 
@@ -69,7 +81,7 @@ class CustomerOrderRequest extends FormRequest
             'courier_account_id' => 'nullable|exists:accounts,id', 'payment_account_id' => 'nullable|exists:accounts,id', 'idempotency_key' => 'required|uuid',
             'actual_shipping' => ['nullable', 'regex:/^\d{1,12}(\.\d{1,2})?$/D'], 'shipping_account_id' => 'nullable|exists:accounts,id',
             'print_cost' => ['nullable', 'regex:/^\d{1,12}(\.\d{1,2})?$/D'], 'print_supplier_id' => 'nullable|exists:suppliers,id', 'stock_location_id' => 'nullable|exists:stock_locations,id',
-            'supplies' => 'nullable|array|max:40', 'supplies.*.product_id' => 'required|exists:products,id', 'supplies.*.quantity' => 'required|integer|min:1|max:1000000', 'packaging_template_id' => 'nullable|exists:packaging_templates,id',
+            'supplies' => 'nullable|array|max:40', 'supplies.*.product_id' => 'required|exists:products,id', 'supplies.*.quantity' => 'required|integer|min:1|max:1000000', 'supplies.*.unit_cost' => ['nullable', 'regex:/^\d{1,8}(\.\d{1,2})?$/D'], 'packaging_template_id' => 'nullable|exists:packaging_templates,id',
             'supplies_present' => 'nullable|boolean',
             'items.*.product_id' => 'nullable|exists:products,id',
             'version' => $this->route('order') ? 'required|integer|min:1' : 'nullable|integer',

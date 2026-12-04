@@ -39,10 +39,64 @@ if (form) {
             return { quantity, unit_price: unit };
         });
         const totals = orderTotals(items, form.elements.discount.value, form.elements.shipping.value, form.elements.paid.value);
+        profitPreview(currentRows, totals);
         for (const key of ['subtotal', 'discount', 'shipping', 'paid', 'total', 'balance']) form.querySelector(`#order-${key}`).textContent = totals ? money(totals[key]) : '—';
         form.querySelector('#order-save-total').textContent = totals ? `المتبقي: ${money(totals.balance)}` : 'أضف الكمية وسعر القطعة';
         form.querySelector('#order-money-error').textContent = totals && !totals.valid ? 'الخصم لا يزيد عن قيمة البنود، والمدفوع لا يزيد عن الإجمالي.' : '';
         form.querySelector('#save-customer-order').disabled = Boolean(totals && !totals.valid);
+    }
+    // Owner-only estimate: every cost is automatic unless a price was typed for this order.
+    const printCosts = form.dataset.costs ? JSON.parse(form.dataset.costs) : null;
+    const typedOr = (input, auto) => {
+        if (!input) return auto;
+        input.placeholder = `تلقائي: ${formatAmount(auto)}`;
+        const typed = input.value.trim() === '' ? null : toCents(input.value);
+        return typed ?? auto;
+    };
+    function profitPreview(currentRows, totals) {
+        const box = form.querySelector('#order-profit-preview');
+        if (!box || !printCosts) return;
+        let products = 0, printing = 0, supplies = 0;
+        for (const row of currentRows) {
+            const kind = row.querySelector('[data-field=kind]').value;
+            const quantity = Number(row.querySelector('[data-field=quantity]').value) || 0;
+            const auto = kind === 'product' ? toCents(row.querySelector('[data-field=product_id]')?.selectedOptions[0]?.dataset.cost || '0') ?? 0 : printCosts[kind] ?? 0;
+            const unit = typedOr(row.querySelector('[data-field=unit_cost]'), auto);
+            if (kind === 'product') products += quantity * unit; else printing += quantity * unit;
+        }
+        for (const row of form.querySelectorAll('#order-supplies [data-supply-row]')) {
+            const quantity = Number(row.querySelector('input[name$="[quantity]"]')?.value) || 0;
+            const auto = toCents(row.querySelector('[data-supply-product]')?.selectedOptions[0]?.dataset.cost || '0') ?? 0;
+            supplies += quantity * typedOr(row.querySelector('[data-supply-cost]'), auto);
+        }
+        const courier = toCents(form.elements.actual_shipping?.value || '0') ?? 0;
+        const seller = form.elements.sales_employee_id?.selectedOptions[0];
+        let commission = 0;
+        if (seller?.dataset.commissionType === 'fixed') commission = Number(seller.dataset.commissionValue) || 0;
+        if (seller?.dataset.commissionType === 'percent' && totals) commission = Math.floor(Math.max(0, totals.subtotal - totals.discount) * (Number(seller.dataset.commissionValue) || 0) / 10000);
+        const revenue = totals ? totals.total : null;
+        const lines = [
+            ['العميل هيدفع (شامل الشحن)', revenue],
+            ['− تكلفة المنتجات', products],
+            ['− الطباعة (كروت واستيكرات)', printing],
+            ['− مستلزمات التغليف', supplies],
+            [courier ? '− شحن أراميكس' : '− شحن أراميكس <small>(لسه ماتكتبش)</small>', courier],
+            ['− عمولة الموظف', commission],
+        ];
+        box.replaceChildren();
+        for (const [label, value] of lines) {
+            if (value === 0 && label.includes('عمولة')) continue;
+            const line = document.createElement('div');
+            const term = document.createElement('dt'); term.innerHTML = label;
+            const amount = document.createElement('dd'); amount.textContent = value === null ? '—' : money(value);
+            line.append(term, amount); box.append(line);
+        }
+        const profit = revenue === null ? null : revenue - products - printing - supplies - courier - commission;
+        const total = document.createElement('div'); total.className = 'is-total';
+        const term = document.createElement('dt'); term.textContent = '= ربح الأوردر';
+        const amount = document.createElement('dd'); amount.textContent = profit === null ? '—' : money(profit);
+        if (profit !== null) amount.className = profit < 0 ? 'is-loss' : 'is-gain';
+        total.append(term, amount); box.append(total);
     }
     function showImage(row, source) {
         const preview = row.querySelector('[data-image-preview]');
@@ -74,7 +128,9 @@ if (form) {
         });
     }
     form.addEventListener('input', () => { dirty = true; update(); });
-    const moneyFields = '[data-field=unit_price], [data-field=unit_cost], [name=discount], [name=shipping], [name=paid]';
+    // Supply rows are added and removed by admin.js; refresh the estimate afterwards.
+    form.addEventListener('click', event => { if (event.target.closest('#add-order-supply, [data-supply-remove]')) setTimeout(update); });
+    const moneyFields = '[data-field=unit_price], [data-field=unit_cost], [data-supply-cost], [name=actual_shipping], [name=discount], [name=shipping], [name=paid]';
     form.querySelectorAll(moneyFields).forEach(input => { input.value = compactDecimal(input.value); });
     form.addEventListener('focusout', event => {
         if (event.target.matches(moneyFields)) event.target.value = compactDecimal(event.target.value);
@@ -89,6 +145,9 @@ if (form) {
             previews.set(row, source); showImage(row, source);
             row.querySelector('[data-image-name]').textContent = file?.name || '';
         }
+        // A different product brings its own automatic cost.
+        if (event.target.dataset.field === 'product_id') { const cost = row?.querySelector('[data-field=unit_cost]'); if (cost) cost.value = ''; }
+        if (event.target.matches('[data-supply-product]')) { const cost = event.target.closest('[data-supply-row]')?.querySelector('[data-supply-cost]'); if (cost) cost.value = ''; }
         if (event.target.dataset.field === 'design_id') {
             const option = event.target.selectedOptions[0];
             if (option.dataset.title) row.querySelector('[data-field=title]').value = option.dataset.title;

@@ -53,7 +53,7 @@
     @php $profit = app(\App\Services\Orders\OrderFinanceService::class)->profitability($order); @endphp
     <x-ui.panel :title="'ربحية الطلب'.($order->delivered_on ? '' : ' — تقديري')" icon="trending-up" tone="violet">
         <dl class="summary-list">
-            @foreach(['revenue' => 'إيراد الطلب', 'products' => 'تكلفة المنتجات', 'supplies' => 'المستلزمات', 'printing' => 'الطباعة (كروت واستيكرات)', 'direct' => 'الشحن والتكاليف المباشرة', 'commission' => 'عمولة الموظف'] as $key => $label)
+            @foreach(['revenue' => 'العميل بيدفع (شامل الشحن)', 'products' => 'تكلفة المنتجات', 'supplies' => 'مستلزمات التغليف', 'printing' => 'الطباعة (كروت واستيكرات)', 'direct' => 'شحن أراميكس ومصروفات الأوردر', 'commission' => 'عمولة الموظف'] as $key => $label)
                 <div><dt>{{ $label }}</dt><dd><x-ui.money :cents="$profit[$key]" /></dd></div>
             @endforeach
             <div class="is-total"><dt>صافي ربح الطلب</dt><dd @class(['text-danger' => $profit['profit'] < 0, 'text-success' => $profit['profit'] > 0])><x-ui.money :cents="$profit['profit']" /></dd></div>
@@ -98,6 +98,15 @@
                 <div data-depends="status" data-depends-value="delivered,cancelled">
                     <x-ui.account-select name="account_id" label="حساب التحصيل أو رد العربون" :with-courier="true" receive placeholder="حسب طريقة التسليم" hint="عند التسليم: سيبه فاضي لأراميكس أو عهدة الموظف." />
                 </div>
+                @if($order->delivery_method === 'aramex')
+                    @can('orders.view_costs')
+                        @php $courierCost = app(\App\Services\Orders\OrderFinanceService::class)->courierCost($order); @endphp
+                        <div data-depends="status" data-depends-value="shipped,delivered" class="form-grid form-grid--1">
+                            <x-ui.money-input name="courier_cost" label="أراميكس أخدت منك شحن كام على الأوردر ده؟" :value="$courierCost ? \App\Support\Money::number($courierCost->amount_cents) : ''" :required="false" hint="اللي دفعته إنت لأراميكس، مش اللي العميل دفعه. سيبه فاضي لو لسه مش عارف." />
+                            <x-ui.account-select name="courier_cost_account_id" label="دفعته من" :value="$courierCost?->from_account_id" placeholder="اختر الحساب" />
+                        </div>
+                    @endcan
+                @endif
                 <div data-depends="status" data-depends-value="cancelled">
                     <x-ui.select name="deposit" label="العربون" :options="['refund' => 'يترد للعميل', 'forfeit' => 'غير مسترد (إيراد)']" value="refund" />
                 </div>
