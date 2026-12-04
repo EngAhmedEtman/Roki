@@ -228,4 +228,60 @@ class CustomerOrdersTest extends TestCase
         $this->get(route('order-files.public', $pdfs[0]))->assertOk()->assertDownload('sheet-1.pdf');
         $this->get(route('order-files.public', $pdfs[1]))->assertNotFound();
     }
+
+    public function test_designs_and_arbitrary_products_share_one_order_with_independent_quantities_and_prices(): void
+    {
+        $this->admin();
+        $data = $this->payload();
+        $data['items'] = [
+            ['title' => 'كارت 1013', 'quantity' => 100, 'unit_price' => '7.5'],
+            ['kind' => 'product', 'title' => 'شوكولاتة', 'quantity' => 100, 'unit_price' => '3.5'],
+            ['kind' => 'product', 'title' => 'فيونكة', 'quantity' => 100, 'unit_price' => '0.5'],
+            ['kind' => 'product', 'title' => 'سبحة', 'quantity' => 10, 'unit_price' => '3'],
+            ['kind' => 'product', 'title' => 'إضافة خاصة بالعميل', 'quantity' => 4, 'unit_price' => '2.25'],
+        ];
+        $data['discount'] = '9';
+        $data['shipping'] = '50';
+        $data['paid'] = '230';
+        $this->post('/admin/orders', $data)->assertSessionHasNoErrors();
+        $order = CustomerOrder::firstOrFail();
+        $this->assertSame(118900, $order->subtotal_cents);
+        $this->assertSame(123000, $order->total_cents);
+        $this->assertSame(100000, $order->balance_cents);
+        $this->assertSame('design', $order->items[0]->kind);
+        $this->assertSame('كارت', $order->items[0]->unit_label);
+        $products = $order->items->where('kind', 'product');
+        $this->assertCount(4, $products);
+        $this->assertTrue($products->every(fn ($item) => $item->design_id === null && $item->unit_label === 'قطعة'));
+        $this->assertSame('product', $order->revisions[0]->snapshot['items'][1]['kind']);
+        $this->get(route('admin.orders.show', $order))->assertOk()->assertSee('100 كارت')->assertSee('214 قطعة إضافية')->assertSee('1,230 ج.م.')->assertDontSee('1,230.00');
+        $this->get(route('admin.orders.edit', $order))->assertOk()->assertSee('إضافة منتج آخر')->assertSee('value="7.5"', false)->assertSee('value="230"', false)->assertDontSee('value="7.50"', false);
+        $data['version'] = 1;
+        foreach ($data['items'] as $index => &$item) {
+            $item['id'] = $order->items[$index]->id;
+        }
+        unset($item);
+        $data['items'][3]['quantity'] = 20;
+        $this->put(route('admin.orders.update', $order), $data)->assertSessionHasNoErrors();
+        $this->assertSame('product', $order->fresh()->items[3]->kind);
+        $this->assertSame(126000, $order->fresh()->total_cents);
+        $this->assertSame(10, $order->revisions()->where('version', 1)->first()->snapshot['items'][3]['quantity']);
+    }
+
+    public function test_custom_product_requires_its_name_but_no_picture_or_catalog_code(): void
+    {
+        $this->admin();
+        $data = $this->payload();
+        $data['discount'] = '0';
+        $data['paid'] = '0';
+        $data['items'] = [['kind' => 'product', 'quantity' => 1, 'unit_price' => '45']];
+        $this->post('/admin/orders', $data)->assertSessionHasErrors('items.0.title');
+        $this->assertDatabaseCount('customer_orders', 0);
+        $data['items'][0]['title'] = 'منتج حر';
+        $this->post('/admin/orders', $data)->assertSessionHasNoErrors();
+        $order = CustomerOrder::firstOrFail();
+        $this->assertSame('product', $order->items[0]->kind);
+        $this->assertCount(0, $order->attachments);
+        $this->assertSame(11500, $order->total_cents);
+    }
 }

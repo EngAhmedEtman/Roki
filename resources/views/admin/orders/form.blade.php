@@ -2,7 +2,7 @@
 @section('breadcrumbs')<a href="{{ route('admin.orders.index') }}">الطلبات</a><span> / {{ $order->exists ? $order->code : 'طلب جديد' }}</span>@endsection
 @section('content')
 @php
-    $rows = old('items', $order->exists ? $order->items->map(fn ($item) => ['id' => $item->id, 'design_id' => $item->design_id, 'title' => $item->title, 'quantity' => $item->quantity, 'unit_price' => number_format($item->unit_price_cents / 100, 2, '.', ''), 'notes' => $item->notes])->all() : [['quantity' => 50]]);
+    $rows = old('items', $order->exists ? $order->items->map(fn ($item) => ['id' => $item->id, 'kind' => $item->kind, 'design_id' => $item->design_id, 'title' => $item->title, 'quantity' => $item->quantity, 'unit_price' => \App\Support\Money::number($item->unit_price_cents), 'notes' => $item->notes])->all() : [['quantity' => 50]]);
     $pdfs = $order->attachments->where('kind', 'pdf');
 @endphp
 <div class="orders-page orders-compact">
@@ -17,9 +17,10 @@
             <label>كود أراميكس — اختياري<input name="aramex_code" value="{{ old('aramex_code', $order->aramex_code) }}" maxlength="100" dir="ltr"></label>
             <label class="span-2">العنوان التفصيلي<textarea name="address" rows="2" maxlength="3000" required placeholder="المحافظة، المنطقة، الشارع، العقار والشقة">{{ old('address', $order->address) }}</textarea></label>
         </div></section>
-        <section class="orders-panel order-designs-panel"><div class="orders-section-heading"><div><h2>التصاميم المطلوبة</h2><p>صورة + كمية + سعر القطعة. اختيار كود موجود اختياري.</p></div></div>
+        <section class="orders-panel order-designs-panel"><div class="orders-section-heading"><div><h2>تفاصيل الطلب</h2><p>أضف تصميم أو منتج تاني، وحدد كمية وسعر كل بند. صورة المنتج اختيارية.</p></div></div>
             <div id="order-item-list">@foreach($rows as $index => $row)@include('admin.orders.item-row', compact('index', 'row'))@endforeach</div>
-            <button class="orders-button order-add-design" type="button" id="add-order-item">+ إضافة تصميم</button>
+            <div class="order-add-buttons"><button class="orders-button order-add-design" type="button" id="add-order-item" data-add-order-kind="design">+ إضافة تصميم</button><button class="orders-button order-add-design" type="button" id="add-order-product" data-add-order-kind="product">+ إضافة منتج آخر</button></div>
+            <datalist id="order-product-names"><option value="شوكولاتة"><option value="فيونكة"><option value="سبحة"><option value="استيكر"><option value="تغليف"></datalist>
         </section>
         <section class="orders-panel"><div class="orders-section-heading"><div><h2>ملفات PDF للطباعة</h2><p>ملفات الطلب كاملة، مستقلة عن صور التصاميم.</p></div><label class="orders-button order-upload-pdfs">+ إرفاق ملفات PDF<input id="order-pdfs" name="pdfs[]" type="file" accept="application/pdf,.pdf" multiple></label></div>
             <ul id="order-new-pdfs" class="order-pdf-list" aria-live="polite"></ul>
@@ -33,14 +34,15 @@
         </div></section>
         <section class="orders-panel order-summary-panel"><h2>ملخص طلب العميل</h2><div id="order-live-summary" class="order-live-summary" aria-live="polite"></div>
             <div class="orders-financial-grid"><div class="orders-fields order-money-fields">
-                <label>الخصم<input type="number" name="discount" value="{{ old('discount', number_format(($order->discount_cents ?? 0) / 100, 2, '.', '')) }}" min="0" step="0.01" required inputmode="decimal"></label>
-                <label>الشحن<input type="number" name="shipping" value="{{ old('shipping', number_format(($order->shipping_cents ?? 0) / 100, 2, '.', '')) }}" min="0" step="0.01" required list="order-shipping-rates" inputmode="decimal"><datalist id="order-shipping-rates">@foreach($pricing['shippingRates'] as $rate)<option value="{{ $rate['cents'] / 100 }}">{{ $rate['label'] }}</option>@endforeach</datalist></label>
-                <label>العربون / إجمالي المدفوع<input type="number" name="paid" value="{{ old('paid', number_format(($order->paid_cents ?? 0) / 100, 2, '.', '')) }}" min="0" step="0.01" required inputmode="decimal"></label>
-            </div><aside class="order-receipt" aria-label="ملخص الحساب"><dl>@foreach(['subtotal' => 'قيمة الكروت', 'discount' => 'الخصم', 'shipping' => 'الشحن', 'total' => 'الإجمالي', 'paid' => 'المدفوع', 'balance' => 'الباقي المراد تحصيله'] as $key => $label)<div @class(['receipt-total' => $key === 'total', 'receipt-balance' => $key === 'balance'])><dt>{{ $label }}</dt><dd id="order-{{ $key }}">—</dd></div>@endforeach</dl><p id="order-money-error" class="orders-inline-error" role="status"></p></aside></div>
+                <label>الخصم<input type="number" name="discount" value="{{ old('discount', \App\Support\Money::number($order->discount_cents ?? 0)) }}" min="0" step="0.01" required inputmode="decimal"></label>
+                <label>الشحن<input type="number" name="shipping" value="{{ old('shipping', \App\Support\Money::number($order->shipping_cents ?? 0)) }}" min="0" step="0.01" required list="order-shipping-rates" inputmode="decimal"><datalist id="order-shipping-rates">@foreach($pricing['shippingRates'] as $rate)<option value="{{ $rate['cents'] / 100 }}">{{ $rate['label'] }}</option>@endforeach</datalist></label>
+                <label>العربون / إجمالي المدفوع<input type="number" name="paid" value="{{ old('paid', \App\Support\Money::number($order->paid_cents ?? 0)) }}" min="0" step="0.01" required inputmode="decimal"></label>
+            </div><aside class="order-receipt" aria-label="ملخص الحساب"><dl>@foreach(['subtotal' => 'قيمة البنود', 'discount' => 'الخصم', 'shipping' => 'الشحن', 'total' => 'الإجمالي', 'paid' => 'المدفوع', 'balance' => 'الباقي المراد تحصيله'] as $key => $label)<div @class(['receipt-total' => $key === 'total', 'receipt-balance' => $key === 'balance'])><dt>{{ $label }}</dt><dd id="order-{{ $key }}">—</dd></div>@endforeach</dl><p id="order-money-error" class="orders-inline-error" role="status"></p></aside></div>
         </section>
         <div class="orders-save-bar"><strong id="order-save-total">—</strong><button class="orders-button primary" type="submit" id="save-customer-order">{{ $order->exists ? 'حفظ التعديلات' : 'حفظ الطلب' }}</button></div>
     </form>
-    <template id="order-item-template">@include('admin.orders.item-row', ['index' => '__INDEX__', 'row' => ['quantity' => 50]])</template>
+    <template id="order-item-template">@include('admin.orders.item-row', ['index' => '__INDEX__', 'row' => ['kind' => 'design', 'quantity' => 50]])</template>
+    <template id="order-product-template">@include('admin.orders.item-row', ['index' => '__INDEX__', 'row' => ['kind' => 'product', 'quantity' => 1]])</template>
 </div>
 @endsection
 @push('scripts')@vite('resources/js/orders.js')@endpush

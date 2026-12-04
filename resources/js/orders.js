@@ -1,8 +1,8 @@
 import '../css/orders.css';
 import { toCents, orderTotals } from './order-totals';
+import { formatAmount, compactDecimal } from './money';
 
-const format = new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const money = value => `${format.format(value / 100)} ج.م.`;
+const money = value => `${formatAmount(value)} ج.م.`;
 const form = document.querySelector('#customer-order-form');
 if (form) {
     const list = form.querySelector('#order-item-list');
@@ -19,7 +19,9 @@ if (form) {
         summary.replaceChildren();
         const items = currentRows.map((row, index) => {
             row.querySelectorAll('[data-field]').forEach(field => { field.name = `items[${index}][${field.dataset.field}]`; });
-            row.querySelector('[data-item-number]').textContent = `التصميم ${index + 1}`;
+            const product = row.querySelector('[data-field=kind]').value === 'product';
+            const itemLabel = `${product ? 'منتج' : 'التصميم'} ${index + 1}`;
+            row.querySelector('[data-item-number]').textContent = itemLabel;
             row.querySelector('[data-remove-item]').disabled = currentRows.length === 1;
             const quantity = row.querySelector('[data-field=quantity]').value;
             const unit = row.querySelector('[data-field=unit_price]').value;
@@ -27,7 +29,7 @@ if (form) {
             row.querySelector('[data-line-total]').textContent = amount !== null ? money(amount) : '—';
             const line = document.createElement('div');
             const label = document.createElement('span');
-            label.textContent = `${row.querySelector('[data-field=title]').value || `التصميم ${index + 1}`} · ${quantity || '—'} كارت`;
+            label.textContent = `${row.querySelector('[data-field=title]').value || itemLabel} · ${quantity || '—'} ${product ? 'قطعة' : 'كارت'}`;
             const total = document.createElement('strong');
             total.textContent = amount !== null ? money(amount) : '—';
             line.append(label, total);
@@ -37,7 +39,7 @@ if (form) {
         const totals = orderTotals(items, form.elements.discount.value, form.elements.shipping.value, form.elements.paid.value);
         for (const key of ['subtotal', 'discount', 'shipping', 'paid', 'total', 'balance']) form.querySelector(`#order-${key}`).textContent = totals ? money(totals[key]) : '—';
         form.querySelector('#order-save-total').textContent = totals ? `المتبقي: ${money(totals.balance)}` : 'أضف الكمية وسعر القطعة';
-        form.querySelector('#order-money-error').textContent = totals && !totals.valid ? 'الخصم لا يزيد عن قيمة الكروت، والمدفوع لا يزيد عن الإجمالي.' : '';
+        form.querySelector('#order-money-error').textContent = totals && !totals.valid ? 'الخصم لا يزيد عن قيمة البنود، والمدفوع لا يزيد عن الإجمالي.' : '';
         form.querySelector('#save-customer-order').disabled = Boolean(totals && !totals.valid);
     }
     function showImage(row, source) {
@@ -46,7 +48,7 @@ if (form) {
         if (source) preview.src = source;
         else preview.removeAttribute('src');
         row.querySelector('[data-image-placeholder]').hidden = Boolean(source);
-        row.querySelector('.order-image-caption').textContent = source ? 'تغيير الصورة' : 'رفع صورة';
+        row.querySelector('.order-image-caption').textContent = source ? 'تغيير الصورة' : (row.querySelector('[data-field=kind]').value === 'product' ? 'اختيارية' : 'رفع صورة');
     }
     function syncPdfs() {
         const transfer = new DataTransfer();
@@ -60,7 +62,7 @@ if (form) {
             const name = document.createElement('span');
             name.className = 'order-pdf-name'; name.textContent = file.name;
             const size = document.createElement('small');
-            size.textContent = `${(file.size / 1024 / 1024).toFixed(2)} MB · جديد`;
+            size.textContent = `${file.size < 1024 * 1024 ? `${Number((file.size / 1024).toFixed(1))} KB` : `${Number((file.size / 1024 / 1024).toFixed(2))} MB`} · جديد`;
             name.append(size);
             const remove = document.createElement('button');
             remove.type = 'button'; remove.className = 'order-remove-item'; remove.textContent = '×';
@@ -70,6 +72,11 @@ if (form) {
         });
     }
     form.addEventListener('input', () => { dirty = true; update(); });
+    const moneyFields = '[data-field=unit_price], [name=discount], [name=shipping], [name=paid]';
+    form.querySelectorAll(moneyFields).forEach(input => { input.value = compactDecimal(input.value); });
+    form.addEventListener('focusout', event => {
+        if (event.target.matches(moneyFields)) event.target.value = compactDecimal(event.target.value);
+    });
     form.addEventListener('change', event => {
         dirty = true;
         const row = event.target.closest('[data-item-row]');
@@ -94,11 +101,12 @@ if (form) {
         }
         update();
     });
-    form.querySelector('#add-order-item').addEventListener('click', () => {
-        if (rows().length >= 30) { window.showToast?.('الحد الأقصى 30 تصميم في الطلب.', 'warning'); return; }
-        list.append(document.querySelector('#order-item-template').content.cloneNode(true));
-        dirty = true; update(); rows().at(-1).querySelector('[data-field=image]').focus();
-    });
+    form.querySelectorAll('[data-add-order-kind]').forEach(button => button.addEventListener('click', () => {
+        if (rows().length >= 30) { window.showToast?.('الحد الأقصى 30 بند في الطلب.', 'warning'); return; }
+        const product = button.dataset.addOrderKind === 'product';
+        list.append(document.querySelector(product ? '#order-product-template' : '#order-item-template').content.cloneNode(true));
+        dirty = true; update(); rows().at(-1).querySelector(product ? '[data-field=title]' : '[data-field=image]').focus();
+    }));
     list.addEventListener('click', event => {
         const row = event.target.closest('[data-item-row]');
         if (row && event.target.closest('[data-remove-item]') && rows().length > 1) {

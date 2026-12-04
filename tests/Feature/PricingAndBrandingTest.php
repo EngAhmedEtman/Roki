@@ -120,11 +120,11 @@ class PricingAndBrandingTest extends TestCase
         $this->actingAs(User::factory()->create(['is_active' => true, 'is_admin' => true]));
         $data = ['whatsapp_number' => '201000000000', 'whatsapp_message' => 'مرحباً'];
         $this->put('/admin/settings', $data + ['shipping_rates' => [
-            ['label' => 'القاهرة', 'price' => '50'], ['label' => 'مدن أخرى', 'price' => '60'], ['label' => '', 'price' => '70'],
+            ['label' => 'القاهرة', 'price' => '50'], ['label' => 'مدن أخرى', 'price' => '60.50'], ['label' => '', 'price' => '70'],
         ]])->assertSessionHasNoErrors();
         $this->get('/')->assertOk()->assertSee('والشحن حسب المنطقة')->assertSee('إجمالي بدون الشحن')->assertSee('القاهرة')
-            ->assertSee('50.00 ج.م.')->assertSee('70.00 ج.م.')
-            ->assertViewHas('pricing', fn ($pricing) => array_column($pricing['shippingRates'], 'cents') === [5000, 6000, 7000]);
+            ->assertSee('50 ج.م.')->assertSee('60.5 ج.م.')->assertSee('70 ج.م.')->assertDontSee('50.00 ج.م.')
+            ->assertViewHas('pricing', fn ($pricing) => array_column($pricing['shippingRates'], 'cents') === [5000, 6050, 7000]);
         $this->put('/admin/settings', $data + ['shipping_rates_present' => '1'])->assertSessionHasNoErrors();
         $this->get('/')->assertViewHas('pricing', fn ($pricing) => $pricing['shippingRates'] === []);
     }

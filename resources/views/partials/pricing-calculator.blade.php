@@ -51,7 +51,7 @@
                     <label class="addon-choice" for="addon-{{ $component }}">
                         <input id="addon-{{ $component }}" type="checkbox" name="{{ $component }}" @disabled($component === 'sticker') @if($component === 'sticker') aria-describedby="sticker-hint" @endif>
                         <span><strong>{{ $label }}</strong>@if($component === 'sticker')<small id="sticker-hint">اختار الشوكولاتة الأول عشان تضيف الاستيكر</small>@endif</span>
-                        <span class="addon-price">{{ $pricing['prices'][$component] !== null ? number_format($pricing['prices'][$component] / 100, 2).' ج.م. / قطعة' : 'السعر لم يحدد' }}</span>
+                        <span class="addon-price">{{ $pricing['prices'][$component] !== null ? \App\Support\Money::number($pricing['prices'][$component], true).' ج.م. / قطعة' : 'السعر لم يحدد' }}</span>
                     </label>
                 @endforeach
             </fieldset>
@@ -70,11 +70,11 @@
                 @if($pricing['shippingRates'])
                     <dl>
                     @foreach($pricing['shippingRates'] as $rate)
-                        <div><dt>{{ $rate['label'] ?: 'مجموعة مناطق '.($loop->iteration) }}</dt><dd>{{ number_format($rate['cents'] / 100, 2) }} ج.م.</dd></div>
+                        <div><dt>{{ $rate['label'] ?: 'مجموعة مناطق '.($loop->iteration) }}</dt><dd>{{ \App\Support\Money::number($rate['cents'], true) }} ج.م.</dd></div>
                     @endforeach
                     </dl>
                     @php($shippingPrices = array_column($pricing['shippingRates'], 'cents'))
-                    @if(min($shippingPrices) !== max($shippingPrices))<p>أقل شحن {{ number_format(min($shippingPrices) / 100, 2) }} ج.م. · أعلى شحن {{ number_format(max($shippingPrices) / 100, 2) }} ج.م.</p>@endif
+                    @if(min($shippingPrices) !== max($shippingPrices))<p>أقل شحن {{ \App\Support\Money::number(min($shippingPrices), true) }} ج.م. · أعلى شحن {{ \App\Support\Money::number(max($shippingPrices), true) }} ج.م.</p>@endif
                 @else
                     <p>بنتفق على تكلفة الشحن حسب عنوانك.</p>
                 @endif

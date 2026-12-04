@@ -1,3 +1,5 @@
+import { formatAmount } from './money.js';
+
 // Money stays in integer piastres so quantities do not accumulate rounding errors.
 export function calculateQuote(selection, config) {
     const quantity = Number(selection.quantity);
@@ -48,8 +50,7 @@ export function setupPricing({ onOpen = () => {} } = {}) {
     const form = dialog.querySelector('#pricing-form');
     const config = JSON.parse(dialog.dataset.pricingConfig);
     const labels = { card: 'الكارت المطبوع', ribbon: 'الفيونكة', chocolate: 'الشوكولاتة', sticker: 'استيكر الشوكولاتة' };
-    const numberFormat = new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const money = (cents) => cents === null ? 'لم يحدد' : `${numberFormat.format(cents / 100)} ${config.currency}`;
+    const money = (cents) => cents === null ? 'لم يحدد' : `${formatAmount(cents)} ${config.currency}`;
     const quantityInput = form.querySelector('#pricing-quantity');
     const chocolate = form.elements.chocolate;
     const sticker = form.elements.sticker;

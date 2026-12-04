@@ -37,8 +37,9 @@ class CustomerOrderRequest extends FormRequest
             'discount' => $money, 'shipping' => $money, 'paid' => $money,
             'version' => $this->route('order') ? 'required|integer|min:1' : 'nullable|integer',
             'items' => 'required|array|min:1|max:30', 'items.*.id' => ['nullable', 'integer', 'distinct'],
+            'items.*.kind' => ['nullable', Rule::in(['design', 'product'])],
             'items.*.design_id' => ['nullable', 'integer', Rule::exists('designs', 'id')],
-            'items.*.title' => 'nullable|string|max:255', 'items.*.quantity' => 'required|integer|min:1|max:1000000',
+            'items.*.title' => 'required_if:items.*.kind,product|nullable|string|max:255', 'items.*.quantity' => 'required|integer|min:1|max:1000000',
             'items.*.unit_price' => $money, 'items.*.notes' => 'nullable|string|max:5000',
             'items.*.image' => 'nullable|file|image|mimes:jpg,jpeg,png,webp|max:25600',
             'pdfs' => 'nullable|array|max:10', 'pdfs.*' => 'file|mimes:pdf|max:25600',
@@ -47,7 +48,7 @@ class CustomerOrderRequest extends FormRequest
 
     public function attributes(): array
     {
-        return ['customer_name' => 'اسم العميل', 'phone' => 'رقم التليفون', 'alternate_phone' => 'رقم التليفون الآخر', 'address' => 'العنوان التفصيلي', 'discount' => 'الخصم', 'shipping' => 'الشحن', 'paid' => 'المدفوع', 'items.*.title' => 'اسم الكارت', 'items.*.quantity' => 'الكمية', 'items.*.unit_price' => 'سعر الكارت', 'items.*.image' => 'صورة الكارت', 'pdfs.*' => 'ملف PDF للطباعة'];
+        return ['customer_name' => 'اسم العميل', 'phone' => 'رقم التليفون', 'alternate_phone' => 'رقم التليفون الآخر', 'address' => 'العنوان التفصيلي', 'discount' => 'الخصم', 'shipping' => 'الشحن', 'paid' => 'المدفوع', 'items.*.title' => 'اسم المنتج', 'items.*.quantity' => 'الكمية', 'items.*.unit_price' => 'سعر القطعة', 'items.*.image' => 'الصورة', 'pdfs.*' => 'ملف PDF للطباعة'];
     }
 
     public function after(): array

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Money;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -43,9 +44,25 @@ class CustomerOrder extends Model
         return (int) $this->total_cents - (int) $this->paid_cents;
     }
 
+    public function getItemsSummaryAttribute(): string
+    {
+        $cards = $this->items->where('kind', 'design')->sum('quantity');
+        $products = $this->items->where('kind', 'product')->sum('quantity');
+        $parts = [];
+        if ($cards) {
+            $parts[] = $cards.' كارت';
+        }
+        if ($products) {
+            $parts[] = $products.($cards ? ' قطعة إضافية' : ' قطعة');
+        }
+        $parts[] = $this->items->count().' بند';
+
+        return implode(' · ', $parts);
+    }
+
     public static function money(int $cents): string
     {
-        return number_format($cents / 100, 2, '.', ',').' ج.م.';
+        return Money::number($cents, true).' ج.م.';
     }
 
     public function getWhatsappUrlAttribute(): string

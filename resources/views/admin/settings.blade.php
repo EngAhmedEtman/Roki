@@ -99,7 +99,7 @@
                 @php($priceKey = 'pricing_'.$component)
                 <div>
                     <label for="{{ $priceKey }}" class="block text-sm font-bold text-slate-700 mb-1.5">{{ $label }} / قطعة</label>
-                    <input id="{{ $priceKey }}" type="number" name="{{ $priceKey }}" value="{{ old($priceKey, $settings[$priceKey] ?? '') }}" min="0" max="100000" step="0.01" inputmode="decimal" dir="ltr" placeholder="لم يحدد بعد"
+                    <input id="{{ $priceKey }}" type="number" name="{{ $priceKey }}" value="{{ \App\Support\Money::trim(old($priceKey, $settings[$priceKey] ?? '')) }}" min="0" max="100000" step="0.01" inputmode="decimal" dir="ltr" placeholder="لم يحدد بعد"
                         class="w-full border border-slate-200 rounded-lg px-4 py-2.5 bg-slate-50 focus:border-brand-orange transition text-sm">
                     @error($priceKey) <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                 </div>

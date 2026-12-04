@@ -38,7 +38,7 @@ class CustomerOrderService
                 $shipping = self::cents($data['shipping']);
                 $paid = self::cents($data['paid']);
                 if ($discount > $subtotal) {
-                    throw ValidationException::withMessages(['discount' => 'الخصم لا يمكن أن يزيد عن قيمة الكروت.']);
+                    throw ValidationException::withMessages(['discount' => 'الخصم لا يمكن أن يزيد عن قيمة بنود الطلب.']);
                 }
                 $total = $subtotal - $discount + $shipping;
                 if ($total > 9_000_000_000_000_000) {
@@ -53,22 +53,26 @@ class CustomerOrderService
                 foreach ($data['items'] as $index => $row) {
                     $item = ! empty($row['id']) ? $order->items()->find($row['id']) : new CustomerOrderItem(['customer_order_id' => $order->id]);
                     if (! $item) {
-                        throw ValidationException::withMessages(['items' => 'أحد الكروت لا يتبع هذا الطلب.']);
+                        throw ValidationException::withMessages(['items' => 'أحد البنود لا يتبع هذا الطلب.']);
                     }
-                    $newDesign = $item->design_id != ($row['design_id'] ?? null);
-                    $design = ! empty($row['design_id']) ? Design::with('media')->find($row['design_id']) : null;
+                    $kind = $row['kind'] ?? $item->kind ?? 'design';
+                    $designId = $kind === 'design' ? ($row['design_id'] ?? null) : null;
+                    $newDesign = $item->design_id != $designId;
+                    $design = $designId ? Design::with('media')->find($designId) : null;
                     $title = trim($row['title'] ?? '') ?: ($design?->title ?: $item->title);
                     if (! $title && ($row['image'] ?? null) instanceof UploadedFile) {
                         $title = Str::limit(pathinfo($row['image']->getClientOriginalName(), PATHINFO_FILENAME), 200, '');
                     }
-                    $item->fill(collect($row)->only(['design_id', 'quantity', 'notes'])->all());
+                    $item->fill(collect($row)->only(['quantity', 'notes'])->all());
+                    $item->kind = $kind;
+                    $item->design_id = $designId;
                     $item->title = $title ?: 'تصميم '.($index + 1);
                     $item->fill(['unit_price_cents' => self::cents($row['unit_price']), 'total_cents' => (int) $row['quantity'] * self::cents($row['unit_price']), 'position' => $index])->save();
                     $kept[] = $item->id;
                     if (($row['image'] ?? null) instanceof UploadedFile) {
                         $this->attach($order, $item, $row['image'], true, $stored);
                     }
-                    if ($newDesign && ! empty($row['design_id']) && empty($row['image'])) {
+                    if ($newDesign && $designId && empty($row['image'])) {
                         $source = $design?->media?->path ?? $design?->getRawOriginal('image');
                         $disk = $design?->media?->disk ?? 'public';
                         if ($source && Storage::disk($disk)->exists($source)) {
