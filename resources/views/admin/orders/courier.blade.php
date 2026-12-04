@@ -1,0 +1,5 @@
+@extends('layouts.admin')
+@section('content')<x-ui.page-header title="تحصيلات أراميكس" /><div class="ui-grid"><x-ui.stat label="المستحق" :value="\App\Support\Money::number((int)$orders->sum('receivable'),true).' ج.م.'" /><x-ui.stat label="عدد الطلبات" :value="$orders->count()" /><x-ui.stat label="عمر أقدم مستحق بالأيام" :value="$orders->first()?->delivered_on?->diffInDays(now('Africa/Cairo')->startOfDay(),true) ?? 0" /></div>
+<livewire:courier-settlement-form />
+
+<h2 class="text-xl font-bold my-4">سجل التسويات</h2>@foreach($settlements as $s)<x-ui.card><strong>{{ $s->occurred_on->format('d/m/Y') }} · استلمنا <x-ui.money :cents="$s->received_cents" /></strong><p>عمولة <x-ui.money :cents="$s->fee_cents" /> · زيادة <x-ui.money :cents="$s->surplus_cents" /> · {{ $s->orders->pluck('code')->join('، ') }} {{ $s->reversed_at ? '· معكوسة' : '' }}</p>@can('courier.reverse')@if(!$s->reversed_at)<form class="ui-form" method="post" action="{{ route('admin.courier.reverse',$s) }}">@csrf<label>سبب العكس<input name="reason" required></label><button class="ui-button">عكس التسوية</button></form>@endif @endcan</x-ui.card>@endforeach{{ $settlements->links() }}@endsection

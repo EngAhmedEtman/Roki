@@ -12,11 +12,30 @@ class CustomerOrder extends Model
 
     protected $guarded = [];
 
-    public const STATUSES = ['new' => 'جديد', 'preparing' => 'جاري التجهيز', 'approval' => 'انتظار موافقة العميل', 'production' => 'قيد التنفيذ', 'ready' => 'جاهز', 'shipped' => 'تم الشحن', 'completed' => 'مكتمل', 'cancelled' => 'ملغي'];
+    public const STATUSES = ['new' => 'جديد', 'preparing' => 'جاري التجهيز', 'approval' => 'انتظار موافقة العميل', 'production' => 'قيد التنفيذ', 'ready' => 'جاهز', 'shipped' => 'تم الشحن', 'delivered' => 'تم التسليم', 'completed' => 'مكتمل', 'cancelled' => 'ملغي'];
+
+    public const SOURCES = ['facebook' => 'فيسبوك', 'instagram' => 'إنستجرام', 'tiktok' => 'تيك توك', 'whatsapp' => 'واتساب', 'website' => 'الموقع', 'referral' => 'ترشيح', 'returning' => 'عميل قديم', 'other' => 'أخرى'];
+
+    public const PAYMENT_STATUSES = ['unpaid' => 'غير مدفوع', 'deposit' => 'عربون', 'with_courier' => 'مع أراميكس', 'paid' => 'مدفوع'];
 
     protected function casts(): array
     {
-        return ['delivery_date' => 'date', 'version' => 'integer', 'subtotal_cents' => 'integer', 'discount_cents' => 'integer', 'shipping_cents' => 'integer', 'total_cents' => 'integer', 'paid_cents' => 'integer'];
+        return ['delivery_date' => 'date', 'delivered_on' => 'date', 'collected_at' => 'datetime', 'cancelled_at' => 'datetime', 'stock_deducted_at' => 'datetime', 'version' => 'integer', 'subtotal_cents' => 'integer', 'discount_cents' => 'integer', 'shipping_cents' => 'integer', 'total_cents' => 'integer', 'paid_cents' => 'integer'];
+    }
+
+    public function customer()
+    {
+        return $this->belongsTo(Customer::class);
+    }
+
+    public function transactions()
+    {
+        return $this->hasMany(LedgerTransaction::class);
+    }
+
+    public function supplies()
+    {
+        return $this->hasMany(OrderSupply::class);
     }
 
     public function items()

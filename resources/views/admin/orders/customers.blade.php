@@ -1,0 +1,2 @@
+@extends('layouts.admin')
+@section('content')<x-ui.page-header title="العملاء" /><x-ui.filters><label>بحث<input name="q" value="{{ request('q') }}" placeholder="الاسم أو الهاتف"></label></x-ui.filters>@foreach($customers as $c)<x-ui.card><a class="font-bold" href="{{ route('admin.customers.show',$c) }}">{{ $c->name }}</a><p>{{ $c->phone }} · {{ $c->orders_count }} طلب · <x-ui.money :cents="$c->orders_sum_total_cents??0" /></p></x-ui.card>@endforeach{{ $customers->links() }}@endsection

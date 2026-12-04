@@ -1,0 +1,144 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Account;
+use App\Models\CourierSettlement;
+use App\Models\Customer;
+use App\Models\CustomerOrder;
+use App\Models\LedgerTransaction;
+use App\Services\CustomerOrderService;
+use App\Services\Finance\LedgerService;
+use App\Services\Inventory\InventoryService;
+use App\Services\Orders\CourierSettlementService;
+use App\Services\Orders\OrderFinanceService;
+use App\Support\Money;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+
+class OrderFinanceController extends Controller
+{
+    private function accountScope(Request $r, int $id): void
+    {
+        if ($r->user()->restrictToOwnCustody()) {
+            abort_unless(Account::findOrFail($id)->employee_id === $r->user()->employee?->id, 403);
+        }
+    }
+
+    public function payment(Request $r, CustomerOrder $order, OrderFinanceService $s)
+    {
+        $d = $r->validate(['amount' => 'required|string', 'account_id' => 'required|exists:accounts,id', 'occurred_on' => 'required|date_format:Y-m-d', 'idempotency_key' => 'required|uuid']);
+        $this->accountScope($r, (int) $d['account_id']);
+        $s->recordPayment($order, Money::parse($d['amount']), (int) $d['account_id'], $d['occurred_on'], $d['idempotency_key']);
+
+        return back()->with('success', 'تم تسجيل الدفعة.');
+    }
+
+    public function status(Request $r, CustomerOrder $order, OrderFinanceService $s)
+    {
+        $d = $r->validate(['status' => 'required|in:ready,shipped,delivered,cancelled,revert', 'occurred_on' => 'required|date_format:Y-m-d', 'account_id' => 'nullable|exists:accounts,id', 'deposit' => 'nullable|in:refund,forfeit', 'reason' => 'nullable|string|max:3000', 'idempotency_key' => 'required|uuid']);
+        DB::transaction(function () use ($r, $order, $s, $d) {
+            $order = CustomerOrder::lockForUpdate()->findOrFail($order->id);
+            $s->assertMutable($order);
+            if (! empty($d['account_id'])) {
+                $this->accountScope($r, (int) $d['account_id']);
+            }match ($d['status']) {
+                'delivered' => $s->markDelivered($order, $d['occurred_on'], isset($d['account_id']) ? (int) $d['account_id'] : null, $d['idempotency_key']),'cancelled' => $s->cancel($order, $d['deposit'] ?? '', isset($d['account_id']) ? (int) $d['account_id'] : null, $d['occurred_on'], $d['idempotency_key']),'revert' => $this->revert($s, $order, $d['reason'] ?? ''),default => $this->prepare($order, $d['status'], $d['occurred_on'])
+            };
+            $order->refresh()->increment('version');
+            app(CustomerOrderService::class)->revision($order->refresh(), $r->user()->id, 'تغيير الحالة');
+        });
+
+        return back()->with('success', 'تم تحديث الحالة والآثار المرتبطة بها.');
+    }
+
+    private function prepare(CustomerOrder $order, string $status, string $date): void
+    {
+        abort_if($order->delivered_on || $order->cancelled_at, 422, 'اعكس التسليم أولًا.');
+        app(InventoryService::class)->deductForOrder($order, $date);
+        $order->update(['status' => $status]);
+    }
+
+    private function revert(OrderFinanceService $s, CustomerOrder $order, string $reason): void
+    {
+        Gate::authorize('orders.revert_delivery');
+        $s->revertDelivery($order, $reason);
+    }
+
+    public function reversePayment(Request $r, CustomerOrder $order, LedgerTransaction $transaction, OrderFinanceService $s)
+    {
+        $d = $r->validate(['reason' => 'required|string|max:3000', 'account_id' => 'nullable|exists:accounts,id', 'idempotency_key' => 'required|uuid']);
+        abort_unless($transaction->customer_order_id === $order->id && $transaction->type === 'order_payment', 404);
+        abort_if($order->delivered_on || $order->cancelled_at, 422, 'اعكس التسليم أولًا.');
+        DB::transaction(function () use ($r, $d, $order, $transaction, $s) {
+            $s->assertMutable($order);
+            app(LedgerService::class)->reverse($transaction, $d['reason']);
+            if (! empty($d['account_id'])) {
+                $this->accountScope($r, (int) $d['account_id']);
+                app(LedgerService::class)->record('order_payment', ['customer_order_id' => $order->id, 'amount_cents' => $transaction->amount_cents, 'to_account_id' => (int) $d['account_id'], 'idempotency_key' => $d['idempotency_key']]);
+            }
+            $s->recalculate($order);
+        });
+
+        return back()->with('success', 'تم تصحيح الدفعة.');
+    }
+
+    public function courier()
+    {
+        return view('admin.orders.courier', ['orders' => CustomerOrder::withTrashed()->where('payment_status', 'with_courier')->withSum(['transactions as receivable' => fn ($q) => $q->effective()->where('type', 'courier_receivable')], 'amount_cents')->orderBy('delivered_on')->get(), 'settlements' => CourierSettlement::with('orders')->latest('id')->paginate(20)]);
+    }
+
+    public function settle(Request $r, CourierSettlementService $s)
+    {
+        $d = $r->validate(['orders' => 'required|array|min:1', 'orders.*' => 'integer|distinct|exists:customer_orders,id', 'received' => 'required|string', 'account_id' => 'required|exists:accounts,id', 'occurred_on' => 'required|date_format:Y-m-d', 'idempotency_key' => 'required|uuid', 'confirm_surplus' => 'nullable|accepted']);
+        $s->settle($d['orders'], Money::parse($d['received']), (int) $d['account_id'], $d['occurred_on'], $d['idempotency_key'], $r->boolean('confirm_surplus'));
+
+        return back()->with('success', 'تم تسجيل التسوية.');
+    }
+
+    public function reverseSettlement(Request $r, CourierSettlement $settlement, CourierSettlementService $s)
+    {
+        $d = $r->validate(['reason' => 'required|string|max:3000']);
+        $s->reverse($settlement, $d['reason']);
+
+        return back()->with('success', 'تم عكس التسوية.');
+    }
+
+    public function customers(Request $r)
+    {
+        $d = $r->validate(['q' => 'nullable|string|max:100']);
+        $q = Customer::query();
+        if ($r->user()->restrictToOwnCustody()) {
+            $q->whereHas('orders', fn ($q) => $q->where('delivery_employee_id', $r->user()->employee?->id ?? 0));
+        }
+        if ($term = $d['q'] ?? null) {
+            $q->where(fn ($q) => $q->where('phone', 'like', '%'.Customer::normalizePhone($term).'%')->orWhere('name', 'like', "%$term%"));
+        }
+
+        return view('admin.orders.customers', ['customers' => $q->withCount(['orders' => fn ($o) => $o->when($r->user()->restrictToOwnCustody(), fn ($o) => $o->where('delivery_employee_id', $r->user()->employee?->id ?? 0))])->withSum(['orders' => fn ($o) => $o->when($r->user()->restrictToOwnCustody(), fn ($o) => $o->where('delivery_employee_id', $r->user()->employee?->id ?? 0))], 'total_cents')->latest('id')->paginate(30)]);
+    }
+
+    public function customer(Request $r, Customer $customer)
+    {
+        $q = $customer->orders();
+        if ($r->user()->restrictToOwnCustody()) {
+            $q->where('delivery_employee_id', $r->user()->employee?->id ?? 0);
+            abort_unless((clone $q)->exists(), 403);
+        }
+
+        return view('admin.orders.customer', ['customer' => $customer, 'orders' => $q->latest('id')->get()]);
+    }
+
+    public function lookup(Request $r)
+    {
+        $d = $r->validate(['phone' => 'required|string|max:30']);
+        $q = Customer::where('phone', Customer::normalizePhone($d['phone']));
+        if ($r->user()->restrictToOwnCustody()) {
+            $q->whereHas('orders', fn ($q) => $q->where('delivery_employee_id', $r->user()->employee?->id ?? 0));
+        }
+        $c = $q->first();
+
+        return response()->json($c?->only(['name', 'phone', 'alternate_phone', 'address']));
+    }
+}
