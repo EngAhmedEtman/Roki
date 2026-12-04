@@ -1,0 +1,1 @@
+@props(['name', 'value' => '0', 'label' => 'المبلغ', 'required' => true])<label>{{ $label }}<input {{ $attributes }} name="{{ $name }}" value="{{ old($name, $value) }}" inputmode="decimal" data-money @required($required) dir="ltr"></label>

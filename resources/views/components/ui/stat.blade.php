@@ -1,0 +1,1 @@
+@props(['label', 'value', 'difference' => null])<article class="ui-card ui-stat"><span>{{ $label }}</span><strong>{{ $value }}</strong>@if($difference !== null)<small>{{ $difference }}</small>@endif</article>

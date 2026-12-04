@@ -1,0 +1,4 @@
+@extends('layouts.admin')
+@section('content')<x-ui.page-header title="سجل النشاط" />
+<form class="ui-form"><label>المستخدم<input name="user_id" value="{{ request('user_id') }}" inputmode="numeric"></label><label>نوع العملية<input name="action" value="{{ request('action') }}"></label><label>التاريخ<input type="date" name="date" value="{{ request('date') }}"></label><button class="ui-button">تصفية</button></form>
+@foreach($logs as $log)<article class="ui-card"><strong>{{ $log->action }}</strong><p>{{ $log->user?->name ?? 'النظام' }} · {{ $log->created_at->timezone('Africa/Cairo')->format('d/m/Y H:i') }}</p><details><summary>تفاصيل التغيير</summary><pre dir="ltr" class="ui-json">{{ json_encode($log->changes, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT) }}</pre></details></article>@endforeach{{ $logs->links() }}@endsection
