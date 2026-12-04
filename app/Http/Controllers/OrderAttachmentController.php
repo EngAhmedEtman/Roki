@@ -8,9 +8,45 @@ use App\Services\CustomerOrderService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 class OrderAttachmentController extends Controller
 {
+    public function sharePrintFiles(Request $request, CustomerOrder $order, CustomerOrderService $service)
+    {
+        $phone = strtr((string) $request->input('printer_phone'), array_combine(preg_split('//u', '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', -1, PREG_SPLIT_NO_EMPTY), str_split('01234567890123456789')));
+        $request->merge(['printer_phone' => preg_replace('/[\s()\-]/u', '', $phone)]);
+        $data = $request->validate(['printer_phone' => ['required', 'regex:/^\+?\d{7,20}$/'], 'files' => 'required|array|min:1|max:30', 'files.*' => 'required|uuid|distinct'], [
+            'files.required' => 'اختار ملف PDF واحد على الأقل للمشاركة.',
+            'printer_phone.required' => 'اكتب رقم واتساب المطبعة.',
+            'printer_phone.regex' => 'راجع رقم واتساب المطبعة، مع كود الدولة لو خارج مصر.',
+        ]);
+        $files = DB::transaction(function () use ($order, $data, $request, $service) {
+            $locked = CustomerOrder::lockForUpdate()->findOrFail($order->id);
+            $files = $locked->attachments()->where('kind', 'pdf')->whereIn('id', $data['files'])->get();
+            if ($files->count() !== count($data['files'])) {
+                throw ValidationException::withMessages(['files' => 'أحد ملفات الطباعة غير متاح أو لا يتبع الطلب.']);
+            }
+            foreach ($files as $file) {
+                $file->update(['is_public' => true]);
+            }
+            $locked->increment('version');
+            $service->revision($locked, $request->user()->id, 'تجهيز روابط ملفات الطباعة للمشاركة');
+
+            return $files;
+        });
+        $phone = ltrim($data['printer_phone'], '+');
+        if (str_starts_with($phone, '00')) {
+            $phone = substr($phone, 2);
+        }
+        if (preg_match('/^01\d{9}$/', $phone)) {
+            $phone = '2'.$phone;
+        }
+        $message = 'ملفات الطباعة للطلب '.$order->code."\n".$files->map(fn ($file) => $file->name."\n".$file->public_url)->implode("\n\n");
+
+        return redirect()->away('https://wa.me/'.$phone.'?text='.rawurlencode($message));
+    }
+
     public function publicFile(OrderAttachment $attachment)
     {
         abort_unless($attachment->is_public, 404);

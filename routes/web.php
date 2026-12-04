@@ -41,6 +41,7 @@ Route::middleware(['auth', 'active', 'admin'])->prefix('admin')->name('admin.')-
     Route::get('analytics/campaigns.csv', [AdminController::class, 'exportCampaigns'])->name('analytics.campaigns.export');
     Route::post('orders/{id}/restore', [CustomerOrderController::class, 'restore'])->whereNumber('id')->name('orders.restore');
     Route::resource('orders', CustomerOrderController::class);
+    Route::post('orders/{order}/print-share', [OrderAttachmentController::class, 'sharePrintFiles'])->name('orders.print-share');
     Route::prefix('orders/{order}/files')->name('orders.files.')->group(function () {
         Route::get('{attachment}/preview', [OrderAttachmentController::class, 'preview'])->name('preview');
         Route::get('{attachment}/download', [OrderAttachmentController::class, 'download'])->name('download');

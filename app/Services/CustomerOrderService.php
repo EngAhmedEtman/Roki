@@ -56,16 +56,19 @@ class CustomerOrderService
                         throw ValidationException::withMessages(['items' => 'أحد الكروت لا يتبع هذا الطلب.']);
                     }
                     $newDesign = $item->design_id != ($row['design_id'] ?? null);
-                    $item->fill(collect($row)->only(['design_id', 'title', 'quantity', 'notes'])->all());
+                    $design = ! empty($row['design_id']) ? Design::with('media')->find($row['design_id']) : null;
+                    $title = trim($row['title'] ?? '') ?: ($design?->title ?: $item->title);
+                    if (! $title && ($row['image'] ?? null) instanceof UploadedFile) {
+                        $title = Str::limit(pathinfo($row['image']->getClientOriginalName(), PATHINFO_FILENAME), 200, '');
+                    }
+                    $item->fill(collect($row)->only(['design_id', 'quantity', 'notes'])->all());
+                    $item->title = $title ?: 'تصميم '.($index + 1);
                     $item->fill(['unit_price_cents' => self::cents($row['unit_price']), 'total_cents' => (int) $row['quantity'] * self::cents($row['unit_price']), 'position' => $index])->save();
                     $kept[] = $item->id;
-                    foreach (['image', 'pdf'] as $kind) {
-                        if (($row[$kind] ?? null) instanceof UploadedFile) {
-                            $this->attach($order, $item, $row[$kind], $kind === 'image' || (bool) ($row['pdf_public'] ?? false), $stored);
-                        }
+                    if (($row['image'] ?? null) instanceof UploadedFile) {
+                        $this->attach($order, $item, $row['image'], true, $stored);
                     }
                     if ($newDesign && ! empty($row['design_id']) && empty($row['image'])) {
-                        $design = Design::with('media')->find($row['design_id']);
                         $source = $design?->media?->path ?? $design?->getRawOriginal('image');
                         $disk = $design?->media?->disk ?? 'public';
                         if ($source && Storage::disk($disk)->exists($source)) {
@@ -76,6 +79,11 @@ class CustomerOrderService
                             }
                         }
                     }
+                }
+                // Print files belong to the whole order, including PDFs saved by the older form.
+                $order->attachments()->withTrashed()->where('kind', 'pdf')->whereNotNull('customer_order_item_id')->update(['customer_order_item_id' => null]);
+                foreach ($data['pdfs'] ?? [] as $pdf) {
+                    $this->attach($order, null, $pdf, false, $stored);
                 }
                 $order->items()->whereNotIn('id', $kept)->delete();
                 $this->revision($order, $userId, $existing ? 'تعديل الطلب' : 'إنشاء الطلب');
@@ -90,7 +98,7 @@ class CustomerOrderService
         }
     }
 
-    private function attach(CustomerOrder $order, CustomerOrderItem $item, UploadedFile $file, bool $public, array &$stored): void
+    private function attach(CustomerOrder $order, ?CustomerOrderItem $item, UploadedFile $file, bool $public, array &$stored): void
     {
         $mime = $file->getMimeType();
         $extension = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'application/pdf' => 'pdf'][$mime] ?? null;
@@ -103,7 +111,7 @@ class CustomerOrderService
             throw new \RuntimeException('تعذّر حفظ الملف.');
         }
         $stored[] = $path;
-        OrderAttachment::create(['id' => $id, 'customer_order_id' => $order->id, 'customer_order_item_id' => $item->id,
+        OrderAttachment::create(['id' => $id, 'customer_order_id' => $order->id, 'customer_order_item_id' => $item?->id,
             'name' => Str::limit(preg_replace('/[\x00-\x1F\x7F\/\\\\]/u', '_', $file->getClientOriginalName()), 180, ''),
             'path' => $path, 'mime_type' => $mime, 'kind' => $extension === 'pdf' ? 'pdf' : 'image', 'size' => $file->getSize(),
             'sha256' => hash_file('sha256', $file->getRealPath()), 'is_public' => $public]);

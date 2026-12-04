@@ -56,7 +56,7 @@ class CustomerOrderController extends Controller
 
     private function form(CustomerOrder $order)
     {
-        $order->load('items');
+        $order->load(['items', 'attachments' => fn ($query) => $query->latest()]);
         $designs = Design::with('media')->ordered()->get();
         $pricing = FavorPricing::fromSettings(Setting::pluck('value', 'key')->all());
 

@@ -55,7 +55,7 @@ class CustomerOrdersTest extends TestCase
         $imageBytes = file_get_contents($image->getRealPath());
         $pdfBytes = "%PDF-1.4\n% Original customer PDF unchanged\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n";
         $data['items'][0]['image'] = $image;
-        $data['items'][0]['pdf'] = UploadedFile::fake()->createWithContent('customer-original.pdf', $pdfBytes);
+        $data['pdfs'] = [UploadedFile::fake()->createWithContent('customer-original.pdf', $pdfBytes)];
         $this->post('/admin/orders', $data)->assertSessionHasNoErrors();
         $order = CustomerOrder::firstOrFail();
         $image = $order->attachments()->where('kind', 'image')->firstOrFail();
@@ -65,6 +65,7 @@ class CustomerOrdersTest extends TestCase
         $this->assertSame(hash('sha256', $pdfBytes), $pdf->sha256);
         $this->assertTrue($image->is_public);
         $this->assertFalse($pdf->is_public);
+        $this->assertNull($pdf->customer_order_item_id);
         $download = $this->get(route('admin.orders.files.download', [$order, $pdf]))->assertOk()->assertDownload('customer-original.pdf');
         $this->assertSame($pdfBytes, file_get_contents($download->baseResponse->getFile()->getPathname()));
         $this->get(route('order-files.public', $pdf))->assertNotFound();
@@ -107,8 +108,8 @@ class CustomerOrdersTest extends TestCase
         }
         $data = $this->payload();
         $badPdf = UploadedFile::fake()->createWithContent('bad.pdf', '<script>alert(1)</script>');
-        $data['items'][0]['pdf'] = new UploadedFile($badPdf->getRealPath(), 'bad.pdf', null, null, true);
-        $this->post('/admin/orders', $data)->assertSessionHasErrors('items.0.pdf');
+        $data['pdfs'] = [new UploadedFile($badPdf->getRealPath(), 'bad.pdf', null, null, true)];
+        $this->post('/admin/orders', $data)->assertSessionHasErrors('pdfs.0');
         $this->assertDatabaseCount('customer_orders', 0);
         $data = $this->payload();
         $data['items'][0]['image'] = UploadedFile::fake()->createWithContent('bad.svg', '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
@@ -151,8 +152,10 @@ class CustomerOrdersTest extends TestCase
         $design = Design::create(['title' => '1000', 'image' => 'designs/catalog.png']);
         $data = $this->payload();
         $data['items'][0]['design_id'] = $design->id;
+        unset($data['items'][0]['title']);
         $this->post('/admin/orders', $data)->assertSessionHasNoErrors();
         $order = CustomerOrder::firstOrFail();
+        $this->assertSame('1000', $order->items[0]->title);
         $file = $order->attachments()->firstOrFail();
         Storage::disk('public')->delete('designs/catalog.png');
         $this->assertSame($bytes, Storage::disk('local')->get($file->path));
@@ -161,5 +164,68 @@ class CustomerOrdersTest extends TestCase
         $this->put('/admin/orders/'.$order->id, $data)->assertSessionHasNoErrors();
         $this->assertDatabaseHas('order_attachments', ['id' => $file->id, 'customer_order_item_id' => null]);
         Storage::disk('local')->assertExists($file->path);
+    }
+
+    public function test_image_only_rows_need_no_code_or_name_and_order_pdfs_survive_card_changes(): void
+    {
+        Storage::fake('local');
+        $this->admin();
+        $data = $this->payload();
+        $data['items'] = [
+            ['image' => UploadedFile::fake()->image('blue.png'), 'quantity' => 100, 'unit_price' => '7.50'],
+            ['image' => UploadedFile::fake()->image('green.png'), 'quantity' => 50, 'unit_price' => '2.25'],
+        ];
+        $bytes = "%PDF-1.4\n% full print sheet\n%%EOF";
+        $data['pdfs'] = [UploadedFile::fake()->createWithContent('print-sheet-1.pdf', $bytes), UploadedFile::fake()->createWithContent('print-sheet-2.pdf', $bytes)];
+        $this->post('/admin/orders', $data)->assertSessionHasNoErrors()->assertRedirect();
+        $order = CustomerOrder::firstOrFail();
+        $this->assertSame(['blue', 'green'], $order->items->pluck('title')->all());
+        $this->assertNull($order->items[0]->design_id);
+        $this->assertSame(72000, $order->balance_cents);
+        $pdfs = $order->attachments()->where('kind', 'pdf')->get();
+        $this->assertCount(2, $pdfs);
+        $this->assertTrue($pdfs->every(fn ($pdf) => $pdf->customer_order_item_id === null && ! $pdf->is_public));
+        // A legacy file is detached from its former card when the order is saved.
+        $pdfs[0]->update(['customer_order_item_id' => $order->items[0]->id]);
+        $updated = $this->payload();
+        $updated['version'] = 1;
+        $updated['items'] = [['id' => $order->items[1]->id, 'quantity' => 500, 'unit_price' => '2.25']];
+        $this->put(route('admin.orders.update', $order), $updated)->assertSessionHasNoErrors();
+        foreach ($pdfs as $pdf) {
+            $this->assertNull($pdf->fresh()->customer_order_item_id);
+            $this->assertSame($bytes, Storage::disk('local')->get($pdf->path));
+        }
+        $this->get(route('admin.orders.show', $order))->assertOk()->assertSee('print-sheet-1.pdf')->assertSee('print-sheet-2.pdf')->assertSee('رقم واتساب المطبعة');
+        $this->get(route('admin.orders.edit', $order))->assertOk()->assertSee('print-sheet-2.pdf');
+    }
+
+    public function test_print_sharing_publishes_only_selected_order_pdfs_and_prepares_a_whatsapp_message(): void
+    {
+        Storage::fake('local');
+        $this->admin();
+        $data = $this->payload();
+        $data['pdfs'] = [UploadedFile::fake()->createWithContent('sheet-1.pdf', "%PDF-1.4\n%%EOF"), UploadedFile::fake()->createWithContent('sheet-2.pdf', "%PDF-1.4\n%%EOF")];
+        $this->post('/admin/orders', $data)->assertSessionHasNoErrors();
+        $order = CustomerOrder::firstOrFail();
+        $pdfs = $order->attachments()->where('kind', 'pdf')->get();
+        $this->post('/admin/orders', $this->payload())->assertSessionHasNoErrors();
+        $other = CustomerOrder::latest('id')->firstOrFail();
+        $this->post(route('admin.orders.print-share', $other), ['printer_phone' => '01012345678', 'files' => [$pdfs[0]->id]])->assertSessionHasErrors('files');
+        $this->assertFalse($pdfs[0]->fresh()->is_public);
+        $this->post(route('admin.orders.print-share', $order), ['printer_phone' => '01012345678'])->assertSessionHasErrors('files');
+        $response = $this->post(route('admin.orders.print-share', $order), ['printer_phone' => '٠١٠ ١٢٣٤٥٦٧٨', 'files' => [$pdfs[0]->id]])->assertSessionHasNoErrors()->assertRedirect();
+        $url = $response->headers->get('Location');
+        $this->assertStringStartsWith('https://wa.me/201012345678?text=', $url);
+        $message = rawurldecode(parse_url($url, PHP_URL_QUERY));
+        $this->assertStringContainsString(route('order-files.public', $pdfs[0]), $message);
+        $this->assertStringNotContainsString($pdfs[1]->id, $message);
+        $this->assertStringNotContainsString($order->address, $message);
+        $this->assertTrue($pdfs[0]->fresh()->is_public);
+        $this->assertFalse($pdfs[1]->fresh()->is_public);
+        $this->assertSame(2, $order->fresh()->version);
+        $this->assertCount(2, $order->revisions()->get());
+        $this->app['auth']->forgetGuards();
+        $this->get(route('order-files.public', $pdfs[0]))->assertOk()->assertDownload('sheet-1.pdf');
+        $this->get(route('order-files.public', $pdfs[1]))->assertNotFound();
     }
 }
