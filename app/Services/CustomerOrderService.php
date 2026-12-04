@@ -121,7 +121,7 @@ class CustomerOrderService
                 }
                 $order->stock_location_id = $data['stock_location_id'] ?? $order->stock_location_id ?? StockLocation::where('is_default', true)->value('id');
                 $order->courier_account_id = $data['courier_account_id'] ?? $order->courier_account_id;
-                $canSeeCosts = (bool) auth()->user()?->can('orders.view_costs');
+                $canSeeCosts = (bool) auth()->user()?->can('orders.edit_costs');
                 if ($canSeeCosts && ! empty($data['print_supplier_id'])) {
                     $order->print_supplier_id = $data['print_supplier_id'];
                 }
@@ -130,7 +130,6 @@ class CustomerOrderService
                     $printShops = Supplier::where('type', 'print')->where('is_active', true)->limit(2)->pluck('id');
                     $order->print_supplier_id = $printShops->count() === 1 ? $printShops->first() : null;
                 }
-                $printDefaults = ['design' => (int) Setting::where('key', 'card_print_cost_cents')->value('value'), 'sticker' => (int) Setting::where('key', 'sticker_print_cost_cents')->value('value')];
                 $order->status = $desiredStatus === 'delivered' ? ($existing ? $order->getOriginal('status') : 'new') : $desiredStatus;
                 $order->fill(['subtotal_cents' => $subtotal, 'discount_cents' => $discount, 'shipping_cents' => $shipping, 'total_cents' => $total, 'version' => $existing ? $order->version + 1 : 1])->save();
                 $kept = [];
@@ -151,19 +150,12 @@ class CustomerOrderService
                     $item->fill(collect($row)->only(['quantity', 'notes'])->all());
                     $item->kind = $kind;
                     $productId = $kind === 'product' ? ($row['product_id'] ?? null) : null;
-                    // Each cost is automatic (the product's cost price, or the print price in the settings)
-                    // unless whoever can see costs typed a price for this order; an empty field means automatic.
-                    $typed = $canSeeCosts && array_key_exists('unit_cost', $row);
-                    if ($kind === 'product') {
-                        if ($typed) {
-                            $item->unit_cost_cents = ($row['unit_cost'] ?? '') !== '' ? self::cents($row['unit_cost']) : null;
-                        } elseif ($item->product_id != $productId || $kindChanged) {
-                            $item->unit_cost_cents = null;
-                        }
-                    } elseif ($typed) {
-                        $item->unit_cost_cents = ($row['unit_cost'] ?? '') !== '' ? self::cents($row['unit_cost']) : $printDefaults[$kind];
-                    } elseif ($item->unit_cost_cents === null || $kindChanged) {
-                        $item->unit_cost_cents = $printDefaults[$kind];
+                    // The cost of every line is what the owner typed on this order — nothing is taken from the
+                    // products page or the settings. An empty cost stays missing and the order is flagged.
+                    if ($canSeeCosts && array_key_exists('unit_cost', $row)) {
+                        $item->unit_cost_cents = ($row['unit_cost'] ?? '') !== '' ? self::cents($row['unit_cost']) : null;
+                    } elseif ($item->exists && ($item->product_id != $productId || $kindChanged)) {
+                        $item->unit_cost_cents = null;
                     }
                     $item->product_id = $productId;
                     $item->design_id = $designId;
@@ -217,7 +209,7 @@ class CustomerOrderService
                     abort_unless(auth()->user()?->canReceiveInto($account), 403);
                     $finance->recordPayment($order, $paid, $account->id, CairoDate::today(), $data['idempotency_key']);
                 }
-                if (array_key_exists('actual_shipping', $data) && auth()->user()?->can('orders.view_costs')) {
+                if (array_key_exists('actual_shipping', $data) && auth()->user()?->can('orders.edit_costs')) {
                     $finance->setCourierCost($order, self::cents($data['actual_shipping'] ?? '0'), isset($data['shipping_account_id']) ? (int) $data['shipping_account_id'] : null, CairoDate::today());
                 }
                 if ($order->stock_deducted_at || in_array($desiredStatus, ['ready', 'shipped', 'delivered', 'completed'], true)) {

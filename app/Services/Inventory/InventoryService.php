@@ -140,11 +140,10 @@ class InventoryService
             $location = (int) ($order->stock_location_id ?? $this->defaultLocation());
             $desired = [];
             $costs = [];
-            // The cost is fixed on the line the first time it is used: later price changes affect future orders only.
+            // The stock leaves at the cost typed on the order line (0 until it is typed); the order owns its cost.
             foreach ($order->items()->where('kind', 'product')->whereNotNull('product_id')->get()->concat($order->supplies()->get()) as $row) {
                 $p = Product::lockForUpdate()->findOrFail($row->product_id);
-                $cost = (int) ($row->unit_cost_cents ?? $p->cost_cents);
-                $row->update(['unit_cost_cents' => $cost]);
+                $cost = (int) ($row->unit_cost_cents ?? 0);
                 $where = $p->track_stock ? $location : $this->defaultLocation();
                 $key = $p->id.':'.$where.':'.$cost;
                 $desired[$key] = ($desired[$key] ?? 0) + $row->quantity;

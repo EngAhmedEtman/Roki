@@ -39,35 +39,35 @@ if (form) {
             return { quantity, unit_price: unit };
         });
         const totals = orderTotals(items, form.elements.discount.value, form.elements.shipping.value, form.elements.paid.value);
-        profitPreview(currentRows, totals);
+        const profit = profitPreview(currentRows, totals);
         for (const key of ['subtotal', 'discount', 'shipping', 'paid', 'total', 'balance']) form.querySelector(`#order-${key}`).textContent = totals ? money(totals[key]) : '—';
-        form.querySelector('#order-save-total').textContent = totals ? `المتبقي: ${money(totals.balance)}` : 'أضف الكمية وسعر القطعة';
+        form.querySelector('#order-save-total').textContent = totals ? `المتبقي: ${money(totals.balance)}${typeof profit === 'number' ? ` · ربحك: ${money(profit)}` : ''}` : 'أضف الكمية وسعر القطعة';
         form.querySelector('#order-money-error').textContent = totals && !totals.valid ? 'الخصم لا يزيد عن قيمة البنود، والمدفوع لا يزيد عن الإجمالي.' : '';
         form.querySelector('#save-customer-order').disabled = Boolean(totals && !totals.valid);
     }
-    // Owner-only estimate: every cost is automatic unless a price was typed for this order.
-    const printCosts = form.dataset.costs ? JSON.parse(form.dataset.costs) : null;
-    const typedOr = (input, auto) => {
-        if (!input) return auto;
-        input.placeholder = `تلقائي: ${formatAmount(auto)}`;
-        const typed = input.value.trim() === '' ? null : toCents(input.value);
-        return typed ?? auto;
-    };
+    // Owner-only: the order's profit from the costs typed on each line (nothing is taken from the products page).
+    const ownerCosts = Boolean(form.dataset.costs);
+    const typedCost = input => (input && input.value.trim() !== '' ? toCents(input.value) : null);
     function profitPreview(currentRows, totals) {
         const box = form.querySelector('#order-profit-preview');
-        if (!box || !printCosts) return;
-        let products = 0, printing = 0, supplies = 0;
+        if (!box || !ownerCosts) return undefined;
+        let products = 0, printing = 0, supplies = 0, missing = 0;
         for (const row of currentRows) {
             const kind = row.querySelector('[data-field=kind]').value;
             const quantity = Number(row.querySelector('[data-field=quantity]').value) || 0;
-            const auto = kind === 'product' ? toCents(row.querySelector('[data-field=product_id]')?.selectedOptions[0]?.dataset.cost || '0') ?? 0 : printCosts[kind] ?? 0;
-            const unit = typedOr(row.querySelector('[data-field=unit_cost]'), auto);
-            if (kind === 'product') products += quantity * unit; else printing += quantity * unit;
+            const cost = typedCost(row.querySelector('[data-field=unit_cost]'));
+            const price = toCents(row.querySelector('[data-field=unit_price]').value);
+            const lineProfit = row.querySelector('[data-line-profit]');
+            if (cost === null) missing++;
+            if (kind === 'product') products += quantity * (cost ?? 0); else printing += quantity * (cost ?? 0);
+            if (lineProfit) {
+                lineProfit.className = cost === null ? 'is-loss' : (price !== null && price < cost ? 'is-loss' : 'is-gain');
+                lineProfit.textContent = cost === null ? 'اكتب التكلفة' : (price === null ? '' : `ربح البند ${money(quantity * (price - cost))}`);
+            }
         }
         for (const row of form.querySelectorAll('#order-supplies [data-supply-row]')) {
             const quantity = Number(row.querySelector('input[name$="[quantity]"]')?.value) || 0;
-            const auto = toCents(row.querySelector('[data-supply-product]')?.selectedOptions[0]?.dataset.cost || '0') ?? 0;
-            supplies += quantity * typedOr(row.querySelector('[data-supply-cost]'), auto);
+            supplies += quantity * (typedCost(row.querySelector('[data-supply-cost]')) ?? 0);
         }
         const courier = toCents(form.elements.actual_shipping?.value || '0') ?? 0;
         const seller = form.elements.sales_employee_id?.selectedOptions[0];
@@ -77,10 +77,10 @@ if (form) {
         const revenue = totals ? totals.total : null;
         const lines = [
             ['العميل هيدفع (شامل الشحن)', revenue],
-            ['− تكلفة المنتجات', products],
+            ['− تكلفة المنتجات (اللي كتبتها)', products],
             ['− الطباعة (كروت واستيكرات)', printing],
             ['− مستلزمات التغليف', supplies],
-            [courier ? '− شحن أراميكس' : '− شحن أراميكس <small>(لسه ماتكتبش)</small>', courier],
+            [courier ? '− شركة الشحن' : '− شركة الشحن <small>(لسه ماتكتبش)</small>', courier],
             ['− عمولة الموظف', commission],
         ];
         box.replaceChildren();
@@ -91,12 +91,18 @@ if (form) {
             const amount = document.createElement('dd'); amount.textContent = value === null ? '—' : money(value);
             line.append(term, amount); box.append(line);
         }
+        if (missing) {
+            const warn = document.createElement('div');
+            const term = document.createElement('dt'); term.innerHTML = `<small class="text-danger">⚠ ${missing} بند من غير تكلفة — الربح هيبان أكبر من الحقيقي</small>`;
+            warn.append(term, document.createElement('dd')); box.append(warn);
+        }
         const profit = revenue === null ? null : revenue - products - printing - supplies - courier - commission;
         const total = document.createElement('div'); total.className = 'is-total';
         const term = document.createElement('dt'); term.textContent = '= ربح الأوردر';
         const amount = document.createElement('dd'); amount.textContent = profit === null ? '—' : money(profit);
         if (profit !== null) amount.className = profit < 0 ? 'is-loss' : 'is-gain';
         total.append(term, amount); box.append(total);
+        return profit;
     }
     function showImage(row, source) {
         const preview = row.querySelector('[data-image-preview]');
@@ -145,9 +151,6 @@ if (form) {
             previews.set(row, source); showImage(row, source);
             row.querySelector('[data-image-name]').textContent = file?.name || '';
         }
-        // A different product brings its own automatic cost.
-        if (event.target.dataset.field === 'product_id') { const cost = row?.querySelector('[data-field=unit_cost]'); if (cost) cost.value = ''; }
-        if (event.target.matches('[data-supply-product]')) { const cost = event.target.closest('[data-supply-row]')?.querySelector('[data-supply-cost]'); if (cost) cost.value = ''; }
         if (event.target.dataset.field === 'design_id') {
             const option = event.target.selectedOptions[0];
             if (option.dataset.title) row.querySelector('[data-field=title]').value = option.dataset.title;

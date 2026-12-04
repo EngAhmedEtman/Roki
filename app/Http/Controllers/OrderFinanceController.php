@@ -12,6 +12,7 @@ use App\Services\Finance\LedgerService;
 use App\Services\Inventory\InventoryService;
 use App\Services\Orders\CourierSettlementService;
 use App\Services\Orders\OrderFinanceService;
+use App\Support\CairoDate;
 use App\Support\Money;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -41,7 +42,7 @@ class OrderFinanceController extends Controller
             $order = CustomerOrder::lockForUpdate()->findOrFail($order->id);
             $s->assertMutable($order);
             // Shipping or delivering with Aramex is when the owner knows what Aramex charged for this order.
-            if (in_array($d['status'], ['shipped', 'delivered'], true) && ($d['courier_cost'] ?? '') !== '' && $r->user()->can('orders.view_costs')) {
+            if (in_array($d['status'], ['shipped', 'delivered'], true) && ($d['courier_cost'] ?? '') !== '' && $r->user()->can('orders.edit_costs')) {
                 $s->setCourierCost($order, Money::parse($d['courier_cost']), isset($d['courier_cost_account_id']) ? (int) $d['courier_cost_account_id'] : null, $d['occurred_on']);
             }
             if (! empty($d['account_id'])) {
@@ -54,6 +55,37 @@ class OrderFinanceController extends Controller
         });
 
         return back()->with('success', 'تم تحديث الحالة والآثار المرتبطة بها.');
+    }
+
+    /** The owner types what each line cost and what the courier took; allowed at any time, even after delivery. */
+    public function costs(Request $r, CustomerOrder $order, OrderFinanceService $s)
+    {
+        $money = ['nullable', 'regex:/^\d{1,8}(\.\d{1,2})?$/D'];
+        $r->merge(['items' => array_map(fn ($v) => $v === null || trim((string) $v) === '' ? null : Money::normalize((string) $v), (array) $r->input('items', [])), 'supplies' => array_map(fn ($v) => $v === null || trim((string) $v) === '' ? null : Money::normalize((string) $v), (array) $r->input('supplies', []))]);
+        $d = $r->validate(['items' => 'nullable|array', 'items.*' => $money, 'supplies' => 'nullable|array', 'supplies.*' => $money, 'courier_cost' => $money, 'courier_cost_account_id' => 'nullable|exists:accounts,id']);
+        DB::transaction(function () use ($r, $order, $s, $d) {
+            $order = CustomerOrder::lockForUpdate()->findOrFail($order->id);
+            $s->assertMutable($order);
+            foreach ($d['items'] ?? [] as $id => $cost) {
+                $order->items()->whereKey((int) $id)->firstOrFail()->update(['unit_cost_cents' => $cost === null ? null : Money::parse($cost)]);
+            }
+            foreach ($d['supplies'] ?? [] as $id => $cost) {
+                $order->supplies()->whereKey((int) $id)->firstOrFail()->update(['unit_cost_cents' => $cost === null ? null : Money::parse($cost)]);
+            }
+            $order->forceFill(['print_cost_cents' => (int) $order->items()->whereIn('kind', \App\Models\CustomerOrderItem::PRINT_KINDS)->selectRaw('COALESCE(SUM(quantity * unit_cost_cents), 0) AS cost')->value('cost')])->save();
+            app(\App\Services\Inventory\PurchaseService::class)->printBill($order);
+            if ($order->stock_deducted_at && ! $order->cancelled_at) {
+                app(InventoryService::class)->deductForOrder($order);
+            }
+            if ($r->has('courier_cost')) {
+                $s->setCourierCost($order, ($d['courier_cost'] ?? null) === null ? 0 : Money::parse($d['courier_cost']), isset($d['courier_cost_account_id']) ? (int) $d['courier_cost_account_id'] : null, CairoDate::today());
+            }
+            $order->refresh()->increment('version');
+            \App\Services\ActivityLogger::log('order.costs_updated', $order);
+            app(CustomerOrderService::class)->revision($order->refresh(), $r->user()->id, 'تعديل التكاليف');
+        });
+
+        return back()->with('success', 'تم حفظ تكاليف الأوردر.');
     }
 
     private function prepare(CustomerOrder $order, string $status, string $date): void

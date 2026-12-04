@@ -119,16 +119,16 @@ class CostingAndScreensTest extends TestCase
 
     public function test_cards_and_stickers_are_not_stock_and_carry_their_own_print_cost(): void
     {
+        // The settings no longer price prints: each line's print cost is typed on the order.
         Setting::updateOrCreate(['key' => 'card_print_cost_cents'], ['value' => '300']);
-        Setting::updateOrCreate(['key' => 'sticker_print_cost_cents'], ['value' => '50']);
         $this->post('/admin/orders', $this->orderPayload([
-            ['kind' => 'design', 'title' => 'كارت', 'quantity' => 100, 'unit_price' => '10'],
-            ['kind' => 'sticker', 'title' => 'استيكر', 'quantity' => 40, 'unit_price' => '2'],
-            ['kind' => 'sticker', 'title' => 'استيكر خاص', 'quantity' => 10, 'unit_price' => '3', 'unit_cost' => '1.25'],
+            ['kind' => 'design', 'title' => 'كارت', 'quantity' => 100, 'unit_price' => '10', 'unit_cost' => '3'],
+            ['kind' => 'sticker', 'title' => 'استيكر', 'quantity' => 40, 'unit_price' => '2', 'unit_cost' => '0.5'],
+            ['kind' => 'sticker', 'title' => 'استيكر خاص', 'quantity' => 10, 'unit_price' => '3'],
         ]))->assertSessionHasNoErrors();
         $order = CustomerOrder::with('items')->firstOrFail();
-        $this->assertSame([300, 50, 125], $order->items->pluck('unit_cost_cents')->map(fn ($c) => (int) $c)->all());
-        $this->assertSame(100 * 300 + 40 * 50 + 10 * 125, (int) $order->print_cost_cents);
+        $this->assertSame([300, 50, null], $order->items->pluck('unit_cost_cents')->map(fn ($c) => $c === null ? null : (int) $c)->all());
+        $this->assertSame(100 * 300 + 40 * 50, (int) $order->print_cost_cents);
         // Print lines never touch stock.
         app(InventoryService::class)->deductForOrder($order, '2026-12-02');
         $this->assertDatabaseMissing('stock_movements', ['customer_order_id' => $order->id]);

@@ -35,6 +35,7 @@ Route::middleware(['auth', 'active', 'staff'])->prefix('admin')->name('admin.')-
     Route::post('orders/{order}/payments', [OrderFinanceController::class, 'payment'])->middleware('can:orders.payments')->name('orders.payment');
     Route::post('orders/{order}/payments/{transaction}/reverse', [OrderFinanceController::class, 'reversePayment'])->middleware('can:transactions.reverse')->name('orders.payment.reverse');
     Route::post('orders/{order}/status', [OrderFinanceController::class, 'status'])->middleware('can:orders.status')->name('orders.status');
+    Route::post('orders/{order}/costs', [OrderFinanceController::class, 'costs'])->middleware('can:orders.edit_costs')->name('orders.costs');
     Route::get('courier', [OrderFinanceController::class, 'courier'])->middleware('can:courier.view')->name('courier');
     Route::post('courier/settle', [OrderFinanceController::class, 'settle'])->middleware('can:courier.settle')->name('courier.settle');
     Route::post('courier/{settlement}/reverse', [OrderFinanceController::class, 'reverseSettlement'])->middleware('can:courier.reverse')->name('courier.reverse');

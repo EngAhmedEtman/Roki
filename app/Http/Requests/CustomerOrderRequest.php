@@ -30,7 +30,7 @@ class CustomerOrderRequest extends FormRequest
                 $values[$field] = $value === null || trim((string) $value) === '' ? null : Money::normalize((string) $value);
             }
         }
-        if (! $this->user()?->can('orders.view_costs')) {
+        if (! $this->user()?->can('orders.edit_costs')) {
             foreach (['actual_shipping', 'shipping_account_id', 'print_cost', 'print_supplier_id'] as $field) {
                 $this->request->remove($field);
                 unset($values[$field]);
@@ -44,7 +44,7 @@ class CustomerOrderRequest extends FormRequest
             if (isset($item['quantity'])) {
                 $item['quantity'] = Money::normalize((string) $item['quantity']);
             }
-            if (! $this->user()?->can('orders.view_costs')) {
+            if (! $this->user()?->can('orders.edit_costs')) {
                 unset($item['unit_cost']);
             } elseif (isset($item['unit_cost'])) {
                 $item['unit_cost'] = trim((string) $item['unit_cost']) === '' ? null : Money::normalize((string) $item['unit_cost']);
@@ -54,7 +54,7 @@ class CustomerOrderRequest extends FormRequest
         if (is_array($this->input('supplies'))) {
             $supplies = $this->input('supplies');
             foreach ($supplies as &$supply) {
-                if (! $this->user()?->can('orders.view_costs')) {
+                if (! $this->user()?->can('orders.edit_costs')) {
                     unset($supply['unit_cost']);
                 } elseif (array_key_exists('unit_cost', (array) $supply)) {
                     $supply['unit_cost'] = trim((string) $supply['unit_cost']) === '' ? null : Money::normalize((string) $supply['unit_cost']);

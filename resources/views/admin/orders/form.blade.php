@@ -10,7 +10,7 @@
 <div class="orders-page orders-compact">
     <header class="orders-heading"><div><h1>{{ $order->exists ? $order->code.' — '.$order->customer_name : 'طلب جديد' }}</h1><p>{{ $order->exists ? $order->created_at->timezone('Africa/Cairo')->format('d/m/Y h:i A') : 'التاريخ ورقم الطلب بيتسجلوا تلقائيًا' }}</p></div><a class="orders-button" href="{{ $order->exists ? route('admin.orders.show', $order) : route('admin.orders.index') }}">رجوع</a></header>
     @if($errors->any())<div class="orders-errors" role="alert"><strong>راجع البيانات:</strong><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul><p>أعد اختيار الملفات الجديدة قبل الحفظ.</p></div>@endif
-    <form id="customer-order-form" @can('orders.view_costs') data-costs="{{ json_encode(['design' => (int) \App\Models\Setting::where('key', 'card_print_cost_cents')->value('value'), 'sticker' => (int) \App\Models\Setting::where('key', 'sticker_print_cost_cents')->value('value')]) }}" @endcan method="POST" enctype="multipart/form-data" action="{{ $order->exists ? route('admin.orders.update', $order) : route('admin.orders.store') }}">
+    <form id="customer-order-form" @can('orders.edit_costs') data-costs="1" @endcan method="POST" enctype="multipart/form-data" action="{{ $order->exists ? route('admin.orders.update', $order) : route('admin.orders.store') }}">
         @csrf <input type="hidden" name="idempotency_key" value="{{ old('idempotency_key',(string) \Illuminate\Support\Str::uuid()) }}"> @if($order->exists)@method('PUT')<input type="hidden" name="version" value="{{ old('version', $order->version) }}">@endif
         <section class="orders-panel"><h2>العميل والتوصيل</h2><div class="orders-fields order-customer-fields">
             <label>اسم العميل<input name="customer_name" value="{{ old('customer_name', $order->customer_name) }}" maxlength="200" required autocomplete="name"></label>
@@ -31,21 +31,26 @@
         </section>
         @include('admin.orders.operations-form')
         <section class="orders-panel"><h2>حالة الطلب والملاحظات</h2><div class="orders-fields order-followup-fields">
-            <label>الحالة<select name="status" required>@foreach(collect(\App\Models\CustomerOrder::STATUSES)->except(['completed','cancelled'])->all() as $value => $label)<option value="{{ $value }}" @selected(old('status', $order->status) === $value)>{{ $label }}</option>@endforeach</select></label>
+            <label>الحالة<select name="status" required>@foreach(collect(\App\Models\CustomerOrder::STATUSES)->except(array_diff(['completed','cancelled'], [$order->status]))->all() as $value => $label)<option value="{{ $value }}" @selected(old('status', $order->status) === $value)>{{ $label }}</option>@endforeach</select></label>
             <label>ميعاد التسليم<input type="date" name="delivery_date" value="{{ old('delivery_date', $order->delivery_date?->format('Y-m-d')) }}"></label>
             <label class="span-2">ملاحظات الطلب<textarea name="notes" maxlength="10000" rows="2" placeholder="الأسماء، التاريخ، التغليف أو تعليمات الشحن...">{{ old('notes', $order->notes) }}</textarea></label>
         </div></section>
         <section class="orders-panel order-summary-panel"><h2>ملخص طلب العميل</h2><div id="order-live-summary" class="order-live-summary" aria-live="polite"></div>
             <div class="orders-financial-grid"><div class="orders-fields order-money-fields">
                 <label>الخصم<input type="text" data-money name="discount" value="{{ old('discount', \App\Support\Money::number($order->discount_cents ?? 0)) }}" min="0" step="0.01" required inputmode="decimal"></label>
-                <label>الشحن<input type="text" data-money name="shipping" value="{{ old('shipping', \App\Support\Money::number($order->shipping_cents ?? 0)) }}" min="0" step="0.01" required list="order-shipping-rates" inputmode="decimal"><datalist id="order-shipping-rates">@foreach($pricing['shippingRates'] as $rate)<option value="{{ $rate['cents'] / 100 }}">{{ $rate['label'] }}</option>@endforeach</datalist></label>
+                <label>الشحن على العميل<input type="text" data-money name="shipping" value="{{ old('shipping', \App\Support\Money::number($order->shipping_cents ?? 0)) }}" min="0" step="0.01" required list="order-shipping-rates" inputmode="decimal"><datalist id="order-shipping-rates">@foreach($pricing['shippingRates'] as $rate)<option value="{{ $rate['cents'] / 100 }}">{{ $rate['label'] }}</option>@endforeach</datalist></label>
                 <label>العربون / إجمالي المدفوع<input @readonly($order->exists) type="text" data-money name="paid" value="{{ old('paid', \App\Support\Money::number($order->paid_cents ?? 0)) }}" min="0" step="0.01" required inputmode="decimal"></label>
-            </div><aside class="order-receipt" aria-label="ملخص الحساب"><dl>@foreach(['subtotal' => 'قيمة البنود', 'discount' => 'الخصم', 'shipping' => 'الشحن', 'total' => 'الإجمالي', 'paid' => 'المدفوع', 'balance' => 'الباقي المراد تحصيله'] as $key => $label)<div @class(['receipt-total' => $key === 'total', 'receipt-balance' => $key === 'balance'])><dt>{{ $label }}</dt><dd id="order-{{ $key }}">—</dd></div>@endforeach</dl><p id="order-money-error" class="orders-inline-error" role="status"></p></aside></div>
-            @can('orders.view_costs')
+                @can('orders.edit_costs')
+                    @php $shippingPayment = $order->exists ? app(\App\Services\Orders\OrderFinanceService::class)->courierCost($order) : null; @endphp
+                    <label>شركة الشحن هتاخد مني<input type="text" data-money name="actual_shipping" value="{{ old('actual_shipping', $shippingPayment ? \App\Support\Money::number($shippingPayment->amount_cents) : '') }}" inputmode="decimal" dir="ltr" placeholder="اكتبه لما تعرفه"></label>
+                    <div class="order-shipping-account"><x-ui.account-select name="shipping_account_id" label="الشحن مدفوع من" :value="old('shipping_account_id', $shippingPayment?->from_account_id)" placeholder="اختر الحساب" /></div>
+                @endcan
+            </div><aside class="order-receipt" aria-label="ملخص الحساب"><dl>@foreach(['subtotal' => 'قيمة البنود', 'discount' => 'الخصم', 'shipping' => 'الشحن على العميل', 'total' => 'هتاخد من العميل إجمالي', 'paid' => 'العربون / المدفوع', 'balance' => 'الباقي المراد تحصيله'] as $key => $label)<div @class(['receipt-total' => $key === 'total', 'receipt-balance' => $key === 'balance'])><dt>{{ $label }}</dt><dd id="order-{{ $key }}">—</dd></div>@endforeach</dl><p id="order-money-error" class="orders-inline-error" role="status"></p></aside></div>
+            @can('orders.edit_costs')
                 <div class="order-profit-preview" aria-live="polite">
                     <h3>ربحك من الأوردر ده <small>(ليك بس — العميل مابيشوفهوش)</small></h3>
                     <dl id="order-profit-preview"></dl>
-                    <p class="orders-help">كل تكلفة بتتاخد تلقائي (سعر تكلفة المنتج، وسعر الطباعة من الإعدادات)، وتقدر تغيّرها للأوردر ده من "التكلفة" في كل بند. ده ربح الأوردر قبل مصروفاتك العامة والرواتب.</p>
+                    <p class="orders-help">التكلفة هي اللي إنت كاتبها في كل بند — مش مربوطة بصفحة المنتجات. ده ربح الأوردر قبل مصروفاتك العامة والرواتب.</p>
                 </div>
             @endcan
         </section>

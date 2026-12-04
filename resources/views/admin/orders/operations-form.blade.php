@@ -2,7 +2,6 @@
     $user = auth()->user();
     $supplyProducts = $products ?? \App\Models\Product::where('is_active', true)->orderBy('name')->get();
     $supplyRows = old('supplies', $order->supplies->map(fn ($s) => ['product_id' => $s->product_id, 'quantity' => $s->quantity, 'unit_cost' => $s->unit_cost_cents !== null ? \App\Support\Money::number($s->unit_cost_cents) : ''])->all());
-    $costOption = fn ($p) => $user->can('orders.view_costs') ? ' data-cost="'.e(\App\Support\Money::number((int) $p->cost_cents)).'"' : '';
 @endphp
 <section class="orders-panel">
     <h2>التوصيل والتحصيل</h2>
@@ -24,9 +23,9 @@
         <div id="order-supplies" class="order-supplies">
             @foreach($supplyRows as $i => $supply)
                 <div class="order-supply-row" data-supply-row>
-                    <label>الصنف<select data-supply-product name="supplies[{{ $i }}][product_id]">@foreach($supplyProducts as $p)<option value="{{ $p->id }}" {!! $costOption($p) !!} @selected(($supply['product_id'] ?? null) == $p->id)>{{ $p->name }}</option>@endforeach</select></label>
+                    <label>الصنف<select data-supply-product name="supplies[{{ $i }}][product_id]">@foreach($supplyProducts as $p)<option value="{{ $p->id }}" @selected(($supply['product_id'] ?? null) == $p->id)>{{ $p->name }}</option>@endforeach</select></label>
                     <label>الكمية<input type="number" name="supplies[{{ $i }}][quantity]" value="{{ $supply['quantity'] ?? 1 }}" min="1" inputmode="numeric"></label>
-                    @can('orders.view_costs')<label>تكلفة الواحدة<input type="text" data-money data-supply-cost name="supplies[{{ $i }}][unit_cost]" value="{{ $supply['unit_cost'] ?? '' }}" inputmode="decimal" dir="ltr" placeholder="تلقائي"></label>@endcan
+                    @can('orders.edit_costs')<label>تكلفة الواحدة<input type="text" data-money data-supply-cost name="supplies[{{ $i }}][unit_cost]" value="{{ $supply['unit_cost'] ?? '' }}" inputmode="decimal" dir="ltr" placeholder="التكلفة"></label>@endcan
                     <button type="button" class="order-remove-item" data-supply-remove aria-label="إزالة">×</button>
                 </div>
             @endforeach
@@ -34,21 +33,18 @@
         <button type="button" id="add-order-supply" class="orders-button order-add-design">+ مستلزم</button>
         <template id="order-supply-template">
             <div class="order-supply-row" data-supply-row>
-                <label>الصنف<select data-supply-product name="supplies[__SUPPLY__][product_id]">@foreach($supplyProducts as $p)<option value="{{ $p->id }}" {!! $costOption($p) !!}>{{ $p->name }}</option>@endforeach</select></label>
+                <label>الصنف<select data-supply-product name="supplies[__SUPPLY__][product_id]">@foreach($supplyProducts as $p)<option value="{{ $p->id }}">{{ $p->name }}</option>@endforeach</select></label>
                 <label>الكمية<input type="number" name="supplies[__SUPPLY__][quantity]" value="1" min="1" required inputmode="numeric"></label>
-                @can('orders.view_costs')<label>تكلفة الواحدة<input type="text" data-money data-supply-cost name="supplies[__SUPPLY__][unit_cost]" value="" inputmode="decimal" dir="ltr" placeholder="تلقائي"></label>@endcan
+                @can('orders.edit_costs')<label>تكلفة الواحدة<input type="text" data-money data-supply-cost name="supplies[__SUPPLY__][unit_cost]" value="" inputmode="decimal" dir="ltr" placeholder="التكلفة"></label>@endcan
                 <button type="button" class="order-remove-item" data-supply-remove aria-label="إزالة">×</button>
             </div>
         </template>
     </details>
 
-    @can('orders.view_costs')
-        @php $shippingPayment = $order->exists ? $order->transactions()->effective()->whereHas('category', fn ($q) => $q->where('key', 'shipping'))->first() : null; @endphp
-        <details class="order-item-options mt-2" open>
-            <summary>تكاليفك على الأوردر (شحن أراميكس والمطبعة) — مش بتظهر للعميل</summary>
+    @can('orders.edit_costs')
+        <details class="order-item-options mt-2">
+            <summary>المطبعة (فاتورة طباعة الكروت والاستيكرات)</summary>
             <div class="orders-fields order-customer-fields mt-2">
-                <label>أراميكس أخدت مني شحن<input type="text" data-money name="actual_shipping" value="{{ old('actual_shipping', $shippingPayment ? \App\Support\Money::number($shippingPayment->amount_cents) : '') }}" inputmode="decimal" dir="ltr" placeholder="اكتبه لما تشحن"><small>اللي دفعته لأراميكس على الأوردر ده (مش اللي أخدته من العميل).</small></label>
-                <x-ui.account-select name="shipping_account_id" label="الشحن مدفوع من" :value="$shippingPayment?->from_account_id" />
                 <label>المطبعة<select name="print_supplier_id"><option value="">المطبعة الافتراضية</option>@foreach(\App\Models\Supplier::where('is_active', true)->where('type', 'print')->get() as $p)<option value="{{ $p->id }}" @selected(old('print_supplier_id', $order->print_supplier_id) == $p->id)>{{ $p->name }}</option>@endforeach</select></label>
                 @if($order->exists)
                     <div class="order-line-amount"><span>تكلفة الطباعة الحالية</span><output>{{ \App\Models\CustomerOrder::money((int) $order->print_cost_cents) }}</output><small>مجموع تكلفة كل كارت واستيكر في البنود.</small></div>

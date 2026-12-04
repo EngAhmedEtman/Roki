@@ -47,9 +47,9 @@ class OrderCostsTest extends TestCase
         return $extra + ['customer_name' => 'عميل', 'phone' => '01012345678', 'address' => 'القاهرة', 'status' => 'new', 'discount' => '0', 'shipping' => '60', 'paid' => '0', 'delivery_method' => 'aramex', 'idempotency_key' => (string) Str::uuid(), 'items' => $items];
     }
 
-    public function test_every_cost_is_automatic_unless_typed_for_this_order_and_print_counts_without_a_print_shop(): void
+    public function test_costs_are_only_what_is_typed_on_the_order_and_missing_ones_are_flagged(): void
     {
-        $box = Product::create(['name' => 'بوكس', 'unit' => 'قطعة', 'track_stock' => false, 'cost_cents' => 15000]);
+        $box = Product::create(['name' => 'بوكس', 'unit' => 'قطعة', 'track_stock' => true, 'cost_cents' => 15000]);
         $ribbon = Product::create(['name' => 'شريطة', 'unit' => 'قطعة', 'track_stock' => false, 'cost_cents' => 200]);
         $this->post('/admin/orders', $this->payload([
             ['kind' => 'product', 'title' => 'بوكس', 'product_id' => $box->id, 'quantity' => 1, 'unit_price' => '300', 'unit_cost' => ''],
@@ -58,36 +58,36 @@ class OrderCostsTest extends TestCase
         $order = CustomerOrder::firstOrFail();
         $finance = app(OrderFinanceService::class);
 
-        // Automatic: product cost price, print price from the settings, supply cost price.
+        // Nothing comes from the products page or the settings: both lines are missing a cost.
         $p = $finance->profitability($order);
-        $this->assertNull($order->print_supplier_id);
-        $this->assertSame([15000, 15000, 400], [$p['products'], $p['printing'], $p['supplies']]);
-        $this->assertSame(46000 - 15000 - 15000 - 400, $p['profit']);
+        $this->assertSame([0, 0, 0, 2], [$p['products'], $p['printing'], $p['supplies'], $p['missing']]);
+        $this->assertSame(1, CustomerOrder::missingItemCost()->count());
+        $this->assertContains('طلبات فيها بنود من غير تكلفة', array_column(app(AttentionService::class)->forUser($this->owner), 'label'));
+        $this->get('/admin/orders?no_cost=1')->assertOk()->assertSee($order->code);
+        $this->get('/admin/orders/'.$order->id)->assertOk()->assertSee('بند من غير تكلفة');
 
-        // Typed for this order only: the products keep their own cost price.
+        // Typed on this order: cost and sale of every line.
         $item = $order->items()->orderBy('position')->get();
         $this->put('/admin/orders/'.$order->id, $this->payload([
             ['id' => $item[0]->id, 'kind' => 'product', 'title' => 'بوكس', 'product_id' => $box->id, 'quantity' => 1, 'unit_price' => '300', 'unit_cost' => '180'],
             ['id' => $item[1]->id, 'kind' => 'design', 'title' => 'كارت', 'quantity' => 50, 'unit_price' => '2', 'unit_cost' => '2.5'],
-        ], ['version' => $order->version, 'supplies_present' => '1', 'supplies' => [['product_id' => $ribbon->id, 'quantity' => 2, 'unit_cost' => '3']]]))->assertSessionHasNoErrors();
+        ], ['version' => $order->version, 'supplies_present' => '1', 'supplies' => [['product_id' => $ribbon->id, 'quantity' => 2, 'unit_cost' => '3']], 'actual_shipping' => '45', 'shipping_account_id' => $this->cash->id]))->assertSessionHasNoErrors();
         $p = $finance->profitability($order->fresh());
-        $this->assertSame([18000, 12500, 600], [$p['products'], $p['printing'], $p['supplies']]);
-        $this->assertSame(15000, $box->fresh()->cost_cents);
+        $this->assertSame([18000, 12500, 600, 0], [$p['products'], $p['printing'], $p['supplies'], $p['missing']]);
+        $this->assertNull($order->print_supplier_id, 'No print shop: the print cost still counts.');
+        $this->assertSame(0, CustomerOrder::missingItemCost()->count());
+        // The customer pays 300 + 100 + 60 shipping = 460; Aramex takes 45.
+        $this->assertSame(46000 - 18000 - 12500 - 600 - 4500, $p['profit']);
 
-        // Clearing a typed cost goes back to automatic.
-        $order->refresh();
-        $this->put('/admin/orders/'.$order->id, $this->payload([
-            ['id' => $item[0]->id, 'kind' => 'product', 'title' => 'بوكس', 'product_id' => $box->id, 'quantity' => 1, 'unit_price' => '300', 'unit_cost' => ''],
-            ['id' => $item[1]->id, 'kind' => 'design', 'title' => 'كارت', 'quantity' => 50, 'unit_price' => '2', 'unit_cost' => ''],
-        ], ['version' => $order->version, 'supplies_present' => '1', 'supplies' => [['product_id' => $ribbon->id, 'quantity' => 2, 'unit_cost' => '']]]))->assertSessionHasNoErrors();
-        $p = $finance->profitability($order->fresh());
-        $this->assertSame([15000, 15000, 400], [$p['products'], $p['printing'], $p['supplies']]);
-
-        // Delivered: the monthly report counts the same print cost.
+        // The products page cost is not linked: changing it or using the stock keeps the typed cost.
+        $box->update(['cost_cents' => 99900]);
         $finance->markDelivered($order->fresh(), CairoDate::today());
+        $this->assertSame(18000, $order->items()->where('kind', 'product')->first()->unit_cost_cents);
         $month = app(ReportService::class)->monthly(substr(CairoDate::today(), 0, 7))['summary'];
-        $this->assertSame(15000, $month['الطباعة']);
-        $this->assertSame(46000 - 15000 - 15000 - 400, $month['مجمل الربح']);
+        $this->assertSame(18000, $month['تكلفة المنتجات']);
+        $this->assertSame(12500, $month['الطباعة']);
+        $this->assertSame(46000 - 18000 - 12500 - 600 - 4500, $month['مجمل الربح']);
+        $this->assertSame([], app(LedgerVerifier::class)->errors());
     }
 
     public function test_employee_cannot_set_costs(): void
@@ -132,6 +132,53 @@ class OrderCostsTest extends TestCase
         $finance->setCourierCost($order, 5000, $this->cash->id, CairoDate::today());
         $this->assertSame(500000 - 5000, app(BalanceService::class)->accountBalance($this->cash));
         $this->assertSame(36000 - 5000, $finance->profitability($order->fresh())['profit']);
+        $this->assertSame([], app(LedgerVerifier::class)->errors());
+    }
+
+    public function test_the_case_counts_stock_to_buy_and_supplier_debt_in_the_money(): void
+    {
+        $box = Product::create(['name' => 'بوكس', 'unit' => 'قطعة', 'track_stock' => true, 'cost_cents' => 15000]);
+        $ribbon = Product::create(['name' => 'شريطة', 'unit' => 'قطعة', 'track_stock' => true, 'cost_cents' => 0]);
+        // Bought 10 ribbons on credit for 50: owed to the supplier, already in stock.
+        app(\App\Services\Inventory\PurchaseService::class)->purchase(Supplier::create(['name' => 'مورد'])->id, [['product_id' => $ribbon->id, 'stock_location_id' => app(\App\Services\Inventory\InventoryService::class)->defaultLocation(), 'quantity' => 10, 'unit_cost_cents' => 500]], '2026-12-02', (string) Str::uuid());
+        $this->post('/admin/orders', $this->payload([['kind' => 'product', 'title' => 'بوكس', 'product_id' => $box->id, 'quantity' => 2, 'unit_price' => '300', 'unit_cost' => '150']], ['supplies_present' => '1', 'supplies' => [['product_id' => $ribbon->id, 'quantity' => 2, 'unit_cost' => '5']]]))->assertSessionHasNoErrors();
+
+        $report = app(ReportService::class)->forecast(substr(CairoDate::today(), 0, 7), 4500, 0);
+        $cash = collect($report['sections']['هيبقى معاك كام فلوس؟'])->pluck('المبلغ', 'البند');
+        $this->assertSame(-30000, $cash['− بضاعة ناقصة لازم تشتريها للأوردرات'], 'Two boxes are missing; the ribbons are on hand.');
+        $this->assertSame(-5000, $cash['− عليك للموردين والمطابع']);
+        // Order: 600 + 60 shipping = 660; costs: boxes 300, ribbons 2 × 5, Aramex 45.
+        $this->assertSame(66000 - 30000 - 1000 - 4500, $report['summary']['ربح الأوردرات المفتوحة']);
+        $this->assertSame(500000 + 66000 - 4500 - 30000 - 5000, $report['summary']['الفلوس اللي هتبقى معاك']);
+    }
+
+    public function test_only_the_owner_edits_costs_and_can_fix_them_after_delivery(): void
+    {
+        $this->post('/admin/orders', $this->payload([['kind' => 'product', 'title' => 'بوكس', 'quantity' => 2, 'unit_price' => '300', 'unit_cost' => '100']]))->assertSessionHasNoErrors();
+        $order = CustomerOrder::firstOrFail();
+        $finance = app(OrderFinanceService::class);
+        $finance->markDelivered($order, CairoDate::today());
+        $order->refresh();
+        $item = $order->items()->first();
+
+        // An accountant sees costs but can't change them, from the page or from the edit form.
+        $accountant = User::factory()->create(['role_id' => Role::where('key', 'accountant')->value('id'), 'is_active' => true]);
+        $this->actingAs($accountant)->post('/admin/orders/'.$order->id.'/costs', ['items' => [$item->id => '1']])->assertForbidden();
+        $this->get('/admin/orders/'.$order->id)->assertOk()->assertSee('ربح الأوردر')->assertDontSee('تعديل التكاليف');
+        $this->assertSame(10000, $item->fresh()->unit_cost_cents);
+
+        // The owner fixes a mistake after delivery, including what Aramex took.
+        $this->actingAs($this->owner)->get('/admin/orders/'.$order->id)->assertOk()->assertSee('تعديل التكاليف');
+        $this->post('/admin/orders/'.$order->id.'/costs', ['items' => [$item->id => '120'], 'courier_cost' => '50', 'courier_cost_account_id' => $this->cash->id])->assertSessionHasNoErrors();
+        $this->assertSame(12000, $item->fresh()->unit_cost_cents);
+        // 600 + 60 shipping from the customer − 240 cost − 50 Aramex.
+        $this->assertSame(66000 - 24000 - 5000, $finance->profitability($order->fresh())['profit']);
+        $this->assertSame(66000 - 24000 - 5000, app(ReportService::class)->monthly(substr(CairoDate::today(), 0, 7))['summary']['مجمل الربح']);
+        // Fixing the Aramex amount again replaces it.
+        $this->post('/admin/orders/'.$order->id.'/costs', ['items' => [$item->id => '120'], 'courier_cost' => '40', 'courier_cost_account_id' => $this->cash->id])->assertSessionHasNoErrors();
+        $this->assertSame(500000 - 4000, app(BalanceService::class)->accountBalance($this->cash));
+        // The delivered order still opens and saves from the edit form.
+        $this->get('/admin/orders/'.$order->id.'/edit')->assertOk()->assertSee('مكلفني القطعة');
         $this->assertSame([], app(LedgerVerifier::class)->errors());
     }
 }

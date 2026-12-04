@@ -34,6 +34,7 @@ class AttentionService
             $add($q->count(), 'طلبات متأخرة', 'admin.orders.index');
         }
         if ($user->can('orders.view_costs')) {
+            $add(CustomerOrder::missingItemCost()->count(), 'طلبات فيها بنود من غير تكلفة', 'admin.orders.index', ['no_cost' => 1]);
             $add(CustomerOrder::missingCourierCost()->count(), 'طلبات اتشحنت ومتسجلش شحن أراميكس بتاعها', 'admin.orders.index', ['no_courier_cost' => 1]);
         }
         if ($user->can('courier.view')) {

@@ -50,13 +50,32 @@
 @endcan
 
 @can('orders.view_costs')
-    @php $profit = app(\App\Services\Orders\OrderFinanceService::class)->profitability($order); @endphp
-    <x-ui.panel :title="'ربحية الطلب'.($order->delivered_on ? '' : ' — تقديري')" icon="trending-up" tone="violet">
-        <dl class="summary-list">
-            @foreach(['revenue' => 'العميل بيدفع (شامل الشحن)', 'products' => 'تكلفة المنتجات', 'supplies' => 'مستلزمات التغليف', 'printing' => 'الطباعة (كروت واستيكرات)', 'direct' => 'شحن أراميكس ومصروفات الأوردر', 'commission' => 'عمولة الموظف'] as $key => $label)
-                <div><dt>{{ $label }}</dt><dd><x-ui.money :cents="$profit[$key]" /></dd></div>
+    @php
+        $finance = app(\App\Services\Orders\OrderFinanceService::class);
+        $profit = $finance->profitability($order);
+        $courierCost = $finance->courierCost($order);
+        $kinds = \App\Models\CustomerOrderItem::KINDS;
+    @endphp
+    <x-ui.panel :title="'ربح الأوردر'.($order->delivered_on ? '' : ' — تقديري')" icon="trending-up" tone="violet">
+        @can('orders.edit_costs')
+            <x-slot:actions><button type="button" class="btn btn-soft btn-sm" data-modal-open="order-costs"><i data-lucide="pencil"></i>تعديل التكاليف</button></x-slot:actions>
+        @endcan
+        @if($profit['missing'])<div class="callout tone-warning mb-3">فيه {{ $profit['missing'] }} بند من غير تكلفة — الربح هنا أكبر من الحقيقي. @can('orders.edit_costs')<button type="button" class="link" data-modal-open="order-costs">اكتب التكلفة</button>@endcan</div>@endif
+        @if($order->delivery_method === 'aramex' && ! $courierCost)<div class="callout tone-warning mb-3">شحن أراميكس لسه ماتسجلش على الأوردر ده.</div>@endif
+        <div class="order-cost-lines">
+            @foreach($order->items as $item)
+                <div @class(['is-missing' => $item->unit_cost_cents === null])>
+                    <span><strong>{{ $item->title }}</strong><small>{{ $kinds[$item->kind] ?? 'منتج' }} · {{ $item->quantity }} × بيع {{ \App\Support\Money::number($item->unit_price_cents) }} · {{ $item->unit_cost_cents === null ? 'مفيش تكلفة' : 'تكلفة '.\App\Support\Money::number($item->unit_cost_cents) }}</small></span>
+                    @if($item->unit_cost_cents !== null)<x-ui.money :cents="$item->quantity * ($item->unit_price_cents - $item->unit_cost_cents)" />@else<span class="text-danger text-xs">اكتب التكلفة</span>@endif
+                </div>
             @endforeach
-            <div class="is-total"><dt>صافي ربح الطلب</dt><dd @class(['text-danger' => $profit['profit'] < 0, 'text-success' => $profit['profit'] > 0])><x-ui.money :cents="$profit['profit']" /></dd></div>
+        </div>
+        <dl class="summary-list">
+            <div><dt>العميل بيدفع (شامل الشحن)</dt><dd><x-ui.money :cents="$profit['revenue']" /></dd></div>
+            @foreach(['products' => '− تكلفة المنتجات', 'printing' => '− الطباعة (كروت واستيكرات)', 'supplies' => '− مستلزمات التغليف', 'direct' => '− شركة الشحن ومصروفات الأوردر', 'commission' => '− عمولة الموظف'] as $key => $label)
+                @if($profit[$key] || in_array($key, ['products', 'direct'], true))<div><dt>{{ $label }}</dt><dd><x-ui.money :cents="$profit[$key]" /></dd></div>@endif
+            @endforeach
+            <div class="is-total"><dt>= ربح الأوردر</dt><dd @class(['text-danger' => $profit['profit'] < 0, 'text-success' => $profit['profit'] > 0])><x-ui.money :cents="$profit['profit']" /></dd></div>
         </dl>
     </x-ui.panel>
 @endcan
@@ -89,6 +108,31 @@
             </div>
         </x-ui.modal>
     @endcan
+    @can('orders.edit_costs')
+        <x-ui.modal id="order-costs" title="تكاليف الأوردر" description="اكتب مكلفك كام في كل بند. التعديل مسموح في أي وقت حتى بعد التسليم." icon="calculator" :action="route('admin.orders.costs', $order)" submit="حفظ التكاليف">
+            <div class="cost-edit-list">
+                @foreach($order->items as $item)
+                    <label class="cost-edit-row">
+                        <span><strong>{{ $item->title }}</strong><small>{{ \App\Models\CustomerOrderItem::KINDS[$item->kind] ?? 'منتج' }} · {{ $item->quantity }} × بيع {{ \App\Support\Money::number($item->unit_price_cents) }} ج.م</small></span>
+                        <input type="text" data-money inputmode="decimal" dir="ltr" name="items[{{ $item->id }}]" value="{{ $item->unit_cost_cents === null ? '' : \App\Support\Money::number($item->unit_cost_cents) }}" placeholder="مكلفني كام" aria-label="تكلفة القطعة — {{ $item->title }}">
+                    </label>
+                @endforeach
+                @foreach($order->supplies()->with('product')->get() as $supply)
+                    <label class="cost-edit-row">
+                        <span><strong>{{ $supply->product?->name }}</strong><small>مستلزم · {{ $supply->quantity }} قطعة</small></span>
+                        <input type="text" data-money inputmode="decimal" dir="ltr" name="supplies[{{ $supply->id }}]" value="{{ $supply->unit_cost_cents === null ? '' : \App\Support\Money::number($supply->unit_cost_cents) }}" placeholder="تكلفة الواحدة" aria-label="تكلفة {{ $supply->product?->name }}">
+                    </label>
+                @endforeach
+            </div>
+            @if($order->delivery_method === 'aramex')
+                <div class="form-grid mt-3">
+                    <x-ui.money-input name="courier_cost" label="شركة الشحن أخدت مني" :value="isset($courierCost) && $courierCost ? \App\Support\Money::number($courierCost->amount_cents) : ''" :required="false" />
+                    <x-ui.account-select name="courier_cost_account_id" label="دفعته من" :value="isset($courierCost) ? $courierCost?->from_account_id : null" placeholder="اختر الحساب" />
+                </div>
+            @endif
+            <p class="text-xs text-muted mt-3">التكلفة هنا للأوردر ده بس ومش مربوطة بصفحة المنتجات. البند الفاضي بيفضل "من غير تكلفة".</p>
+        </x-ui.modal>
+    @endcan
     @can('orders.status')
         <x-ui.modal id="order-status" title="تغيير الحالة" icon="list-checks" size="sm" :action="route('admin.orders.status', $order)" submit="تأكيد" confirm="تأكيد الحالة وآثارها المالية والمخزنية؟">
             <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
@@ -99,7 +143,7 @@
                     <x-ui.account-select name="account_id" label="حساب التحصيل أو رد العربون" :with-courier="true" receive placeholder="حسب طريقة التسليم" hint="عند التسليم: سيبه فاضي لأراميكس أو عهدة الموظف." />
                 </div>
                 @if($order->delivery_method === 'aramex')
-                    @can('orders.view_costs')
+                    @can('orders.edit_costs')
                         @php $courierCost = app(\App\Services\Orders\OrderFinanceService::class)->courierCost($order); @endphp
                         <div data-depends="status" data-depends-value="shipped,delivered" class="form-grid form-grid--1">
                             <x-ui.money-input name="courier_cost" label="أراميكس أخدت منك شحن كام على الأوردر ده؟" :value="$courierCost ? \App\Support\Money::number($courierCost->amount_cents) : ''" :required="false" hint="اللي دفعته إنت لأراميكس، مش اللي العميل دفعه. سيبه فاضي لو لسه مش عارف." />

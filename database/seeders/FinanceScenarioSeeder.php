@@ -54,7 +54,7 @@ class FinanceScenarioSeeder extends Seeder
                 app(PurchaseService::class)->purchase($supplier->id, [['product_id' => $product->id, 'stock_location_id' => $location, 'quantity' => 100, 'unit_cost_cents' => $cost]], '2026-12-01', $key(), 10000, $cash->id);
             }
             $order = CustomerOrder::create(['customer_name' => 'عميل السيناريو', 'phone' => '01012345678', 'address' => 'القاهرة', 'subtotal_cents' => 113000, 'shipping_cents' => 7000, 'total_cents' => 120000, 'delivery_method' => 'aramex', 'print_cost_cents' => 5000, 'print_supplier_id' => $printer->id, 'source' => 'facebook']);
-            $order->items()->create(['kind' => 'product', 'title' => $product->name, 'product_id' => $product->id, 'quantity' => 10, 'unit_price_cents' => 11300, 'total_cents' => 113000]);
+            $order->items()->create(['kind' => 'product', 'title' => $product->name, 'product_id' => $product->id, 'quantity' => 10, 'unit_price_cents' => 11300, 'unit_cost_cents' => 700, 'total_cents' => 113000]);
             app(PurchaseService::class)->printBill($order);
             $finance = app(OrderFinanceService::class);
             $finance->recordPayment($order, 30000, $cash->id, '2026-12-01', $key());

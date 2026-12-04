@@ -29,6 +29,12 @@ class CustomerOrder extends Model
     }
 
     /** Orders an employee works on: the ones they took (sales) or deliver themselves. */
+    /** Orders with a line whose cost was never typed: their profit is overstated until it is. */
+    public function scopeMissingItemCost($query)
+    {
+        return $query->whereNull('cancelled_at')->whereHas('items', fn ($q) => $q->whereNull('unit_cost_cents'));
+    }
+
     /** Aramex orders that left the shop while what Aramex charged us for them is still unrecorded. */
     public function scopeMissingCourierCost($query)
     {

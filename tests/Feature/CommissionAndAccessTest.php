@@ -150,18 +150,32 @@ class CommissionAndAccessTest extends TestCase
         $this->assertSame([], app(LedgerVerifier::class)->errors());
     }
 
-    public function test_reports_hub_and_expected_profit_of_open_orders(): void
+    public function test_reports_hub_and_the_everything_done_case(): void
     {
         $this->post('/admin/orders', $this->orderPayload(['paid' => '200', 'payment_account_id' => $this->cash->id]))->assertSessionHasNoErrors();
-        $report = app(ReportService::class)->forecast(substr(CairoDate::today(), 0, 7));
+        $month = substr(CairoDate::today(), 0, 7);
+        $report = app(ReportService::class)->forecast($month);
         $this->assertSame(1, $report['summary']['الطلبات المفتوحة']);
-        $this->assertSame(106000, $report['summary']['قيمة الطلبات المفتوحة']);
-        $this->assertSame(86000, $report['summary']['باقي تحصيله منها']);
-        $this->assertSame(106000, $report['summary']['ربحها المتوقع']);
-        $this->assertSame($report['summary']['صافي ربح الشهر المحقق'] + 106000, $report['summary']['صافي الربح المتوقع']);
+        $this->assertSame(86000, $report['summary']['باقي تحصيله']);
+        $this->assertSame(106000, $report['summary']['ربح الأوردرات المفتوحة']);
+        $this->assertSame(106000, $report['summary']['صافي الربح المتوقع']);
 
-        $this->get('/admin/reports')->assertOk()->assertSee('الربح المتوقع')->assertSee('الأرباح والخسائر');
-        $this->get('/admin/reports/forecast')->assertOk()->assertSee('الطلبات المفتوحة');
+        // The case with my assumptions: Aramex will charge 45 to ship it, and 300 of other expenses are coming.
+        $report = app(ReportService::class)->forecast($month, 4500, 30000);
+        $this->assertSame(106000 - 4500, $report['summary']['ربح الأوردرات المفتوحة']);
+        $this->assertSame(106000 - 4500 - 30000, $report['summary']['صافي الربح المتوقع']);
+        // Money: 5000 cash + 200 deposit + 7777 InstaPay now, + 860 still to collect, − 45 shipping − 300 expenses.
+        $this->assertSame(500000 + 20000 + 777700 + 86000 - 4500 - 30000, $report['summary']['الفلوس اللي هتبقى معاك']);
+        $this->assertSame('success', $report['verdict']['tone']);
+
+        // A month of salaries not paid yet turns it into a loss.
+        Employee::create(['name' => 'موظف براتب', 'monthly_salary_cents' => 200000]);
+        $report = app(ReportService::class)->forecast($month, 4500, 30000);
+        $this->assertSame(106000 - 4500 - 30000 - 200000, $report['summary']['صافي الربح المتوقع']);
+        $this->assertSame('danger', $report['verdict']['tone']);
+
+        $this->get('/admin/reports')->assertOk()->assertSee('لو كل حاجة اتنفذت')->assertSee('الأرباح والخسائر');
+        $this->get('/admin/reports/forecast?courier=45&expenses=300')->assertOk()->assertSee('هتكسب ولا هتخسر؟')->assertSee('هيبقى معاك كام فلوس؟')->assertSee('هتبقى خسران');
         $sidebar = $this->get('/admin')->assertOk();
         $sidebar->assertSee('كل التقارير')->assertDontSee('>التحويلات<', false);
     }

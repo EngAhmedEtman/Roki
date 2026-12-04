@@ -16,10 +16,10 @@ class ReportController extends Controller
     {
         abort_unless(isset(self::ABILITIES[$kind]), 404);
         Gate::authorize(self::ABILITIES[$kind]);
-        $d = $r->validate(['date' => 'nullable|date_format:Y-m-d', 'month' => 'nullable|date_format:Y-m']);
+        $d = $r->validate(['date' => 'nullable|date_format:Y-m-d', 'month' => 'nullable|date_format:Y-m', 'courier' => ['nullable', 'regex:/^\d{1,8}(\.\d{1,2})?$/D'], 'expenses' => ['nullable', 'regex:/^\d{1,8}(\.\d{1,2})?$/D']]);
 
         return match ($kind) {
-            'daily' => $s->daily($d['date'] ?? CairoDate::today()),'monthly' => $s->monthly($d['month'] ?? substr(CairoDate::today(), 0, 7)),'forecast' => $s->forecast($d['month'] ?? substr(CairoDate::today(), 0, 7)),default => $s->supplemental($kind, $d['month'] ?? substr(CairoDate::today(), 0, 7))
+            'daily' => $s->daily($d['date'] ?? CairoDate::today()),'monthly' => $s->monthly($d['month'] ?? substr(CairoDate::today(), 0, 7)),'forecast' => $s->forecast($d['month'] ?? substr(CairoDate::today(), 0, 7), isset($d['courier']) ? Money::parse($d['courier']) : null, isset($d['expenses']) ? Money::parse($d['expenses']) : 0),default => $s->supplemental($kind, $d['month'] ?? substr(CairoDate::today(), 0, 7))
         };
     }
 
@@ -27,7 +27,7 @@ class ReportController extends Controller
     public const CATALOG = [
         'daily' => ['التقرير اليومي', 'الداخل والخارج من كل حساب في يوم، والطلبات الجديدة والمسلمة.', 'calendar-days', 'info'],
         'monthly' => ['الأرباح والخسائر', 'مبيعات الشهر وتكلفتها والمصروفات وصافي الربح ونصيب الشركاء.', 'chart-column', 'success'],
-        'forecast' => ['الربح المتوقع', 'لو كل الطلبات المفتوحة اتسلمت واتحصلت، هتكسب كام بعد المصروفات.', 'telescope', 'violet'],
+        'forecast' => ['لو كل حاجة اتنفذت', 'لو كل الأوردرات المفتوحة اتسلمت واتحصلت: هتبقى كسبان ولا خسران، وهيبقى معاك كام فلوس.', 'telescope', 'violet'],
         'partners' => ['تقرير الشركاء', 'مساهمات ومسحوبات كل شريك والتسوية بينكم.', 'chart-pie', 'primary'],
         'courier' => ['تقرير أراميكس', 'الفلوس اللي مع أراميكس وأعمارها والتسويات والعمولات.', 'truck', 'warning'],
         'inventory' => ['تقرير المخزون', 'الكميات وقيمتها بسعر التكلفة الحالي والاستهلاك.', 'warehouse', 'neutral'],

@@ -6,7 +6,7 @@
     $period = $report['period'];
     $prev = $isDaily ? \Carbon\Carbon::parse($period)->subDay()->toDateString() : \Carbon\Carbon::parse($period.'-01')->subMonthNoOverflow()->format('Y-m');
     $next = $isDaily ? \Carbon\Carbon::parse($period)->addDay()->toDateString() : \Carbon\Carbon::parse($period.'-01')->addMonthNoOverflow()->format('Y-m');
-    $icons = ['صافي الربح' => ['trending-up', 'success'], 'صافي الربح المتوقع' => ['telescope', 'violet'], 'ربحها المتوقع' => ['trending-up', 'success'], 'المبيعات' => ['shopping-bag', 'primary'], 'المصروفات' => ['receipt', 'danger'], 'تكلفة الطلبات' => ['package', 'warning']];
+    $icons = ['صافي الربح' => ['trending-up', 'success'], 'صافي الربح المتوقع' => ['telescope', 'violet'], 'الفلوس اللي هتبقى معاك' => ['wallet', 'success'], 'ربح الأوردرات المفتوحة' => ['trending-up', 'primary'], 'باقي تحصيله' => ['hand-coins', 'warning'], 'المبيعات' => ['shopping-bag', 'primary'], 'المصروفات' => ['receipt', 'danger'], 'تكلفة الطلبات' => ['package', 'warning']];
     $tones = ['primary', 'success', 'info', 'violet', 'warning', 'neutral'];
 @endphp
 @section('content')
@@ -25,8 +25,21 @@
         </div>
     </form>
 
+    @if(! empty($report['assumptions']))
+        @php $a = $report['assumptions']; @endphp
+        <x-ui.panel title="افتراضاتك في الحسبة" icon="sliders-horizontal" class="no-print mb-4">
+            <form method="get" class="form-grid">
+                <input type="hidden" name="month" value="{{ $period }}">
+                <x-ui.money-input name="courier" label="شحن أراميكس للأوردر اللي لسه ماتشحنش" :value="\App\Support\Money::number($a['courier'])" :required="false" :hint="'متوسط آخر شحنات دفعتها: '.\App\Support\Money::number($a['courier_average']).' ج.م · بيتطبق على '.$a['guessed'].' أوردر'" />
+                <x-ui.money-input name="expenses" label="مصروفات تانية لسه هتصرفها الشهر ده" :value="\App\Support\Money::number($a['expenses'])" :required="false" hint="إيجار، إعلانات، أي حاجة لسه ماتسجلتش. مش بتتحفظ — للحسبة بس." />
+                <div class="form-actions"><button class="btn btn-primary" type="submit"><i data-lucide="calculator"></i>احسب</button></div>
+            </form>
+        </x-ui.panel>
+    @endif
+
     <div class="print-only mb-4"><img src="{{ route('brand.logo') }}" alt="Roki" width="80"><p>{{ $report['title'] }} · {{ $period }} · طُبع في {{ now('Africa/Cairo')->format('d/m/Y H:i') }}</p></div>
 
+    @if(! empty($report['verdict']))<div class="callout tone-{{ $report['verdict']['tone'] }} mb-4"><strong>{{ $report['verdict']['text'] }}</strong></div>@endif
     @if(! empty($report['note']))<div class="callout tone-info mb-4">{{ $report['note'] }}</div>@endif
 
     @if($report['summary'])
@@ -34,7 +47,7 @@
             @foreach($report['summary'] as $label => $value)
                 @php [$icon, $tone] = $icons[$label] ?? ['chart-no-axes-column', $tones[$loop->index % count($tones)]]; @endphp
                 @if(in_array($label, $report['money_summary'], true))
-                    <x-ui.metric :label="$label" :cents="(int) $value" :icon="$icon" :tone="$tone" :class="$label === 'صافي الربح' && $value < 0 ? 'text-danger' : ''" />
+                    <x-ui.metric :label="$label" :cents="(int) $value" :icon="$icon" :tone="$tone" :class="in_array($label, ['صافي الربح', 'صافي الربح المتوقع', 'الفلوس اللي هتبقى معاك'], true) && $value < 0 ? 'text-danger' : ''" />
                 @else
                     <x-ui.metric :label="$label" :value="is_numeric($value) ? number_format($value) : $value" :icon="$icon" :tone="$tone" />
                 @endif

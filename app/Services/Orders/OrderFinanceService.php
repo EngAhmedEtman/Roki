@@ -191,16 +191,17 @@ class OrderFinanceService
 
     public function profitability(CustomerOrder $order): array
     {
-        // Before the order uses its products the product's current cost is shown as an estimate.
-        $product = (int) \App\Models\CustomerOrderItem::query()->where('customer_order_items.customer_order_id', $order->id)->where('customer_order_items.kind', 'product')->leftJoin('products', 'products.id', '=', 'customer_order_items.product_id')->selectRaw('COALESCE(SUM(customer_order_items.quantity * COALESCE(customer_order_items.unit_cost_cents, products.cost_cents, 0)),0) AS cost')->value('cost');
-        $supplies = (int) $order->supplies()->leftJoin('products', 'products.id', '=', 'order_supplies.product_id')->selectRaw('COALESCE(SUM(order_supplies.quantity * COALESCE(order_supplies.unit_cost_cents, products.cost_cents, 0)),0) AS cost')->value('cost');
+        // Costs are what was typed on the order's lines; a line without a cost counts 0 and is reported as missing.
+        $product = (int) $order->items()->where('kind', 'product')->selectRaw('COALESCE(SUM(quantity * unit_cost_cents),0) AS cost')->value('cost');
+        $supplies = (int) $order->supplies()->selectRaw('COALESCE(SUM(quantity * unit_cost_cents),0) AS cost')->value('cost');
+        $missing = (int) $order->items()->whereNull('unit_cost_cents')->count();
         // Cards and stickers cost what their lines say, whether or not a print shop was picked for the bill.
         $print = (int) $order->print_cost_cents ?: (int) SupplierBill::where('customer_order_id', $order->id)->where('type', 'print')->sum('amount_cents');
         $direct = (int) $order->transactions()->effective()->whereIn('type', ['expense', 'partner_paid_expense'])->sum('amount_cents');
 
         $commission = (int) ($order->commission_cents ?? ($order->delivered_on ? 0 : (app(CommissionService::class)->calculate($order) ?? 0)));
 
-        return ['revenue' => $order->total_cents, 'products' => $product, 'supplies' => $supplies, 'printing' => $print, 'direct' => $direct, 'commission' => $commission, 'profit' => $order->total_cents - $product - $supplies - $print - $direct - $commission];
+        return ['revenue' => $order->total_cents, 'products' => $product, 'supplies' => $supplies, 'printing' => $print, 'direct' => $direct, 'commission' => $commission, 'missing' => $missing, 'profit' => $order->total_cents - $product - $supplies - $print - $direct - $commission];
     }
 
     private function fail(string $message): never

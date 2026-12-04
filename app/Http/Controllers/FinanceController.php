@@ -242,7 +242,7 @@ class FinanceController extends Controller
 
     public function settings(Request $r)
     {
-        $d = $r->validate(['card_print_cost' => 'required|string', 'sticker_print_cost' => 'nullable|string', 'default_print_supplier_id' => 'nullable|exists:suppliers,id', 'default_courier_account_id' => 'nullable|exists:accounts,id', 'courier_aging_warn_days' => 'required|integer|min:1|max:365']);
+        $d = $r->validate(['default_print_supplier_id' => 'nullable|exists:suppliers,id', 'default_courier_account_id' => 'nullable|exists:accounts,id', 'courier_aging_warn_days' => 'required|integer|min:1|max:365']);
         if (! empty($d['default_print_supplier_id'])) {
             if (Supplier::findOrFail($d['default_print_supplier_id'])->type !== 'print') {
                 throw ValidationException::withMessages(['default_print_supplier_id' => 'اختار مورد من نوع مطبعة.']);
@@ -253,9 +253,6 @@ class FinanceController extends Controller
                 throw ValidationException::withMessages(['default_courier_account_id' => 'اختار حساب شركة شحن.']);
             }
         }
-        $d['card_print_cost_cents'] = Money::parse(Money::normalize($d['card_print_cost']));
-        $d['sticker_print_cost_cents'] = Money::parse(Money::normalize((string) ($d['sticker_print_cost'] ?? '')) ?: '0');
-        unset($d['card_print_cost'], $d['sticker_print_cost']);
         DB::transaction(function () use ($d) {
             foreach ($d as $key => $value) {
                 Setting::updateOrCreate(['key' => $key], ['value' => $value ?? '']);

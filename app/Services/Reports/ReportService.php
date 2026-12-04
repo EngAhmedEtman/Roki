@@ -138,48 +138,105 @@ class ReportService
     }
 
     /**
-     * "If every open order is delivered and paid, where do I end up?"
-     * Realised profit of the month (delivered orders minus the month's general expenses and salaries)
-     * plus the expected profit of every order not delivered yet (any month), costed with the
-     * current product prices, its supplies, print bill, linked expenses and the seller's commission.
+     * The "case": if every open order is delivered and its money collected, do I end up in profit,
+     * and how much money will I actually hold? Nothing here is saved; the two assumptions
+     * (Aramex shipping for orders not shipped yet, and other expenses still to pay) only shape the answer.
      */
-    public function forecast(string $month): array
+    public function forecast(string $month, ?int $courierGuess = null, int $otherExpenses = 0): array
     {
         $realised = $this->monthly($month)['summary'];
         $finance = app(OrderFinanceService::class);
+        $shippingCategory = LedgerCategory::where('key', 'shipping')->value('id');
+        // Default guess: the average of what Aramex actually charged on the last 20 orders.
+        $recent = LedgerTransaction::effective()->where('type', 'expense')->where('ledger_category_id', $shippingCategory)->whereNotNull('customer_order_id')->latest('id')->limit(20)->pluck('amount_cents');
+        $average = $recent->isNotEmpty() ? Money::divide((int) $recent->sum(), $recent->count()) : 0;
+        $courierGuess ??= $average;
+
         $rows = [];
-        $totals = ['revenue' => 0, 'paid' => 0, 'cost' => 0, 'profit' => 0];
+        $t = ['revenue' => 0, 'remaining' => 0, 'profit' => 0, 'courier' => 0, 'guessed' => 0, 'print_unbilled' => 0];
         $open = CustomerOrder::whereNull('delivered_on')->whereNull('cancelled_at')->where('status', '!=', 'cancelled')->orderBy('delivery_date')->orderBy('id')->get();
         foreach ($open as $order) {
             $p = $finance->profitability($order);
-            $cost = $p['products'] + $p['supplies'] + $p['printing'] + $p['direct'] + $p['commission'];
-            $rows[] = ['الطلب' => $order->code.' · '.$order->customer_name, 'الحالة' => CustomerOrder::STATUSES[$order->status] ?? $order->status, 'ميعاد التسليم' => $order->delivery_date?->format('d/m/Y') ?? '—', 'القيمة' => $order->total_cents, 'المدفوع' => $order->paid_cents, 'الباقي' => $order->total_cents - $order->paid_cents, 'التكلفة المتوقعة' => $cost, 'الربح المتوقع' => $p['profit']];
-            $totals['revenue'] += $order->total_cents;
-            $totals['paid'] += $order->paid_cents;
-            $totals['cost'] += $cost;
-            $totals['profit'] += $p['profit'];
+            $guess = 0;
+            if ($order->delivery_method === 'aramex' && ! $finance->courierCost($order)) {
+                $guess = $courierGuess;
+                $t['guessed']++;
+            }
+            $profit = $p['profit'] - $guess;
+            $rows[] = ['الطلب' => $order->code.' · '.$order->customer_name, 'الحالة' => CustomerOrder::STATUSES[$order->status] ?? $order->status, 'ميعاد التسليم' => $order->delivery_date?->format('d/m/Y') ?? '—', 'العميل هيدفع' => $order->total_cents, 'باقي تحصيله' => $order->balance_cents, 'التكلفة' => $p['products'] + $p['supplies'] + $p['printing'] + $p['direct'] + $p['commission'] + $guess, 'منها شحن أراميكس' => $guess ? Money::number($guess).' (متوقع)' : ($p['direct'] ? 'متسجل' : '—'), 'الربح' => $profit];
+            $t['revenue'] += $order->total_cents;
+            $t['remaining'] += $order->balance_cents;
+            $t['profit'] += $profit;
+            $t['courier'] += $guess;
+            if (! SupplierBill::where('customer_order_id', $order->id)->where('type', 'print')->exists()) {
+                $t['print_unbilled'] += (int) $order->print_cost_cents;
+            }
         }
-        $general = (int) ($realised['المصروفات العامة'] ?? 0) + (int) ($realised['الرواتب'] ?? 0) + (int) ($realised['عجز العهد'] ?? 0);
-        $summary = [
-            'صافي ربح الشهر المحقق' => (int) ($realised['صافي الربح'] ?? 0),
-            'الطلبات المفتوحة' => count($rows),
-            'قيمة الطلبات المفتوحة' => $totals['revenue'],
-            'باقي تحصيله منها' => $totals['revenue'] - $totals['paid'],
-            'تكلفتها المتوقعة' => $totals['cost'],
-            'ربحها المتوقع' => $totals['profit'],
-            'مصروفات الشهر ورواتبه' => $general,
-            'صافي الربح المتوقع' => (int) ($realised['صافي الربح'] ?? 0) + $totals['profit'],
-        ];
-        $explanation = [
-            ['البند' => 'مجمل ربح الطلبات اللي اتسلمت الشهر ده', 'المبلغ' => (int) ($realised['مجمل الربح'] ?? 0)],
-            ['البند' => '+ الإيرادات الأخرى', 'المبلغ' => (int) ($realised['الإيرادات الأخرى'] ?? 0)],
-            ['البند' => '− المصروفات العامة والرواتب وعجز العهد (اللي اتصرفت فعلاً)', 'المبلغ' => -$general],
-            ['البند' => '= صافي الربح المحقق', 'المبلغ' => (int) ($realised['صافي الربح'] ?? 0)],
-            ['البند' => '+ الربح المتوقع من الطلبات المفتوحة لو اتسلمت كلها', 'المبلغ' => $totals['profit']],
-            ['البند' => '= صافي الربح المتوقع', 'المبلغ' => $summary['صافي الربح المتوقع']],
-        ];
 
-        return ['title' => 'الربح المتوقع لو كل الطلبات اتسلمت', 'period' => $month, 'summary' => $summary, 'money_summary' => array_values(array_diff(array_keys($summary), ['الطلبات المفتوحة'])), 'sections' => ['الحسبة' => $explanation, 'الطلبات المفتوحة' => $rows], 'money_columns' => ['المبلغ', 'القيمة', 'المدفوع', 'الباقي', 'التكلفة المتوقعة', 'الربح المتوقع'], 'note' => 'تكلفة المنتجات محسوبة بسعر التكلفة الحالي، والطباعة والمستلزمات والشحن المسجل على الطلب، وعمولة الموظف. أي مصروف لسه ماتصرفش مش داخل.'];
+        // Salaries of the month not paid yet.
+        $salaries = 0;
+        foreach (Employee::where('is_active', true)->where('monthly_salary_cents', '>', 0)->get() as $employee) {
+            $paid = (int) LedgerTransaction::effective()->where('employee_id', $employee->id)->where('period_month', $month)->whereIn('type', ['salary', 'advance_deduction'])->sum('amount_cents');
+            $salaries += max(0, (int) $employee->monthly_salary_cents - $paid);
+        }
+        $net = (int) ($realised['صافي الربح'] ?? 0);
+        $expected = $net + $t['profit'] - $salaries - $otherExpenses;
+
+        // Money: what I hold now, what is still coming in, and what still has to go out.
+        $balances = app(BalanceService::class)->allBalances();
+        $accounts = Account::get(['id', 'type']);
+        $cashNow = (int) $accounts->where('type', '!=', 'courier')->sum(fn ($a) => $balances[$a->id] ?? 0);
+        $withCourier = (int) $accounts->where('type', 'courier')->sum(fn ($a) => $balances[$a->id] ?? 0);
+        $inventory = app(InventoryService::class);
+        $reserved = $inventory->reserved();
+        $toBuy = 0;
+        foreach (Product::whereIn('id', $reserved->keys()->merge(StockMovement::groupBy('product_id')->havingRaw('SUM(quantity) < 0')->pluck('product_id'))->unique())->get() as $product) {
+            $toBuy += InventoryService::toBuy($inventory->quantity($product), (int) ($reserved[$product->id] ?? 0)) * (int) $product->cost_cents;
+        }
+        $purchases = app(\App\Services\Inventory\PurchaseService::class);
+        $suppliers = (int) Supplier::pluck('id')->sum(fn ($id) => max(0, $purchases->supplierBalance($id)));
+        $commissions = app(\App\Services\Orders\CommissionService::class);
+        $unpaidCommission = (int) Employee::get()->sum(fn ($e) => max(0, $commissions->position($e)['unpaid']));
+        $openCommission = (int) collect($open)->sum(fn ($o) => $finance->profitability($o)['commission']);
+        $cashEnd = $cashNow + $withCourier + $t['remaining'] - $t['courier'] - $toBuy - $suppliers - $t['print_unbilled'] - $unpaidCommission - $openCommission - $salaries - $otherExpenses;
+
+        $profitRows = [
+            ['البند' => 'صافي ربح الشهر لحد النهارده (الأوردرات اللي اتسلمت − المصروفات والرواتب اللي اتصرفت)', 'المبلغ' => $net],
+            ['البند' => '+ ربح الأوردرات المفتوحة لو اتسلمت كلها ('.count($rows).' أوردر)', 'المبلغ' => $t['profit']],
+            ['البند' => '− رواتب الشهر اللي لسه ماتصرفتش', 'المبلغ' => -$salaries],
+            ['البند' => '− مصروفات تانية لسه هتصرفها (إنت كاتبها فوق)', 'المبلغ' => -$otherExpenses],
+            ['البند' => $expected >= 0 ? '= هتبقى كسبان' : '= هتبقى خسران', 'المبلغ' => $expected],
+        ];
+        $cashRows = [
+            ['البند' => 'الفلوس اللي معاك دلوقتي (كل الحسابات والعهد)', 'المبلغ' => $cashNow],
+            ['البند' => '+ فلوس مع أراميكس لسه ماتحولتلكش', 'المبلغ' => $withCourier],
+            ['البند' => '+ باقي فلوس الأوردرات المفتوحة (بعد العربون)', 'المبلغ' => $t['remaining']],
+            ['البند' => '− شحن أراميكس للأوردرات اللي لسه ماتشحنتش (متوقع)', 'المبلغ' => -$t['courier']],
+            ['البند' => '− بضاعة ناقصة لازم تشتريها للأوردرات', 'المبلغ' => -$toBuy],
+            ['البند' => '− عليك للموردين والمطابع', 'المبلغ' => -($suppliers + $t['print_unbilled'])],
+            ['البند' => '− عمولات الموظفين (المستحقة + على الأوردرات المفتوحة)', 'المبلغ' => -($unpaidCommission + $openCommission)],
+            ['البند' => '− رواتب الشهر اللي لسه ماتصرفتش', 'المبلغ' => -$salaries],
+            ['البند' => '− مصروفات تانية لسه هتصرفها', 'المبلغ' => -$otherExpenses],
+            ['البند' => '= هيبقى معاك فلوس', 'المبلغ' => $cashEnd],
+        ];
+        $summary = [
+            'صافي الربح المتوقع' => $expected,
+            'الفلوس اللي هتبقى معاك' => $cashEnd,
+            'ربح الأوردرات المفتوحة' => $t['profit'],
+            'باقي تحصيله' => $t['remaining'],
+            'الطلبات المفتوحة' => count($rows),
+        ];
+        $verdict = ($expected >= 0 ? 'لو كل الأوردرات المفتوحة اتسلمت واتحصلت فلوسها هتبقى كسبان ' : 'لو كل الأوردرات المفتوحة اتسلمت واتحصلت فلوسها هتبقى خسران ').Money::number(abs($expected)).' ج.م الشهر ده، وهيبقى معاك '.Money::number($cashEnd).' ج.م فلوس.';
+
+        return [
+            'title' => 'لو كل حاجة اتنفذت', 'period' => $month, 'summary' => $summary,
+            'money_summary' => ['صافي الربح المتوقع', 'الفلوس اللي هتبقى معاك', 'ربح الأوردرات المفتوحة', 'باقي تحصيله'],
+            'sections' => ['هتكسب ولا هتخسر؟' => $profitRows, 'هيبقى معاك كام فلوس؟' => $cashRows, 'الأوردرات المفتوحة' => $rows],
+            'money_columns' => ['المبلغ', 'العميل هيدفع', 'باقي تحصيله', 'التكلفة', 'الربح'],
+            'verdict' => ['text' => $verdict, 'tone' => $expected >= 0 ? 'success' : 'danger'],
+            'assumptions' => ['courier' => $courierGuess, 'courier_average' => $average, 'guessed' => $t['guessed'], 'expenses' => $otherExpenses],
+            'note' => 'الربح غير الفلوس: البضاعة اللي اشتريتها قبل كده بتتحسب تكلفة في الربح لكن فلوسها خرجت خلاص. التكاليف بأسعار التكلفة الحالية أو اللي كتبتها على الأوردر. عمولة أراميكس على تحويل التحصيل ومسحوبات الشركاء مش داخلين.',
+        ];
     }
 
     public function cashRange(string $from, string $to): array
