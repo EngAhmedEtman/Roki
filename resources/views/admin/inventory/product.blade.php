@@ -1,0 +1,2 @@
+@extends('layouts.admin')
+@section('content')<x-ui.page-header :title="$product->name" /><div class="ui-grid">@foreach(\App\Models\StockLocation::when($location!==null,fn($q)=>$q->where('id',$location))->get() as $l)<x-ui.stat :label="$l->name" :value="$inventory->quantity($product,$l->id).' '.$product->unit" />@endforeach</div>@include('admin.inventory.movements'){{ $movements->links() }}@endsection
