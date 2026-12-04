@@ -20,6 +20,7 @@ use App\Models\StockMovement;
 use App\Models\Supplier;
 use App\Models\SupplierBill;
 use App\Services\Finance\BalanceService;
+use App\Services\Orders\OrderFinanceService;
 use App\Services\Inventory\InventoryService;
 use App\Services\Inventory\PurchaseService;
 use App\Support\CairoDate;
@@ -64,7 +65,7 @@ class ReportService
 
     private function orderTotals(string $from, string $to): array
     {
-        $q = CustomerOrder::withTrashed()->whereBetween('delivered_on', [$from, $to])->whereNull('cancelled_at');
+        $q = CustomerOrder::withTrashed()->whereDateBetween('delivered_on', [$from, $to])->whereNull('cancelled_at');
         $ids = (clone $q)->select('id');
         $s = (clone $q)->selectRaw('COUNT(*) AS count, COALESCE(SUM(subtotal_cents),0) AS sales, COALESCE(SUM(discount_cents),0) AS discounts, COALESCE(SUM(shipping_cents),0) AS shipping, COALESCE(SUM(total_cents),0) AS revenue')->first()->getAttributes();
         $s = array_map('intval', $s);
@@ -72,7 +73,8 @@ class ReportService
         $s['supplies'] = (int) OrderSupply::whereIn('customer_order_id', clone $ids)->selectRaw('COALESCE(SUM(quantity * unit_cost_cents),0) AS cost')->value('cost');
         $s['printing'] = (int) SupplierBill::where('type', 'print')->whereIn('customer_order_id', clone $ids)->sum('amount_cents');
         $s['direct'] = (int) LedgerTransaction::effective()->whereIn('type', ['expense', 'partner_paid_expense'])->whereIn('customer_order_id', clone $ids)->sum('amount_cents');
-        $s['gross_profit'] = $s['revenue'] - $s['products'] - $s['supplies'] - $s['printing'] - $s['direct'];
+        $s['commissions'] = (int) CustomerOrder::withTrashed()->whereIn('id', clone $ids)->sum('commission_cents');
+        $s['gross_profit'] = $s['revenue'] - $s['products'] - $s['supplies'] - $s['printing'] - $s['direct'] - $s['commissions'];
 
         return $s;
     }
@@ -92,12 +94,13 @@ class ReportService
         [$from,$to] = CairoDate::monthRange($month);
         $s = $this->orderTotals($from, $to);
         $base = LedgerTransaction::effective()->where('period_month', $month)->whereNull('customer_order_id');
-        $expenses = (clone $base)->whereIn('type', ['expense', 'partner_paid_expense'])->with('category')->get();
+        // Commission payouts are already counted on their orders (month of delivery), so they are not expensed again here.
+        $expenses = (clone $base)->whereIn('type', ['expense', 'partner_paid_expense'])->where(fn ($q) => $q->whereNull('ledger_category_id')->orWhere('ledger_category_id', '!=', (int) LedgerCategory::where('key', 'commissions')->value('id')))->with('category')->get();
         $salary = (int) (clone $base)->whereIn('type', ['salary', 'advance_deduction'])->sum('amount_cents');
         $short = (int) (clone $base)->where('type', 'custody_shortage')->sum('amount_cents');
         $income = (int) (clone $base)->whereIn('type', ['other_income', 'custody_surplus'])->sum('amount_cents');
         $net = $s['gross_profit'] - $expenses->sum('amount_cents') - $salary - $short + $income;
-        $summary = ['إجمالي المبيعات' => $s['sales'], 'الخصومات' => $s['discounts'], 'صافي المبيعات' => $s['sales'] - $s['discounts'], 'شحن العملاء' => $s['shipping'], 'تكلفة المنتجات' => $s['products'], 'المستلزمات' => $s['supplies'], 'الطباعة' => $s['printing'], 'الشحن والتكاليف المباشرة' => $s['direct'], 'مجمل الربح' => $s['gross_profit'], 'المصروفات العامة' => (int) $expenses->sum('amount_cents'), 'الرواتب' => $salary, 'عجز العهد' => $short, 'الإيرادات الأخرى' => $income, 'صافي الربح' => (int) $net];
+        $summary = ['إجمالي المبيعات' => $s['sales'], 'الخصومات' => $s['discounts'], 'صافي المبيعات' => $s['sales'] - $s['discounts'], 'شحن العملاء' => $s['shipping'], 'تكلفة المنتجات' => $s['products'], 'المستلزمات' => $s['supplies'], 'الطباعة' => $s['printing'], 'الشحن والتكاليف المباشرة' => $s['direct'], 'عمولات الموظفين' => $s['commissions'], 'مجمل الربح' => $s['gross_profit'], 'المصروفات العامة' => (int) $expenses->sum('amount_cents'), 'الرواتب' => $salary, 'عجز العهد' => $short, 'الإيرادات الأخرى' => $income, 'صافي الربح' => (int) $net];
         $partners = Partner::where('is_active', true)->orderBy('id')->get();
         $shares = [];
         $allocated = 0;
@@ -114,30 +117,75 @@ class ReportService
         $prior = $this->orderTotals($pf, $pt);
         $indicators = [['المؤشر' => 'الطلبات المسلمة', 'القيمة' => $s['count']], ['المؤشر' => 'متوسط قيمة الطلب بالجنيه', 'القيمة' => Money::number($s['count'] ? Money::divide($s['revenue'], $s['count']) : 0)], ['المؤشر' => 'متوسط ربح الطلب بالجنيه', 'القيمة' => Money::number($s['count'] ? Money::divide($s['gross_profit'], $s['count']) : 0)], ['المؤشر' => 'هامش صافي الربح %', 'القيمة' => Money::number($s['revenue'] ? Money::divide($net * 10000, $s['revenue']) : 0)], ['المؤشر' => 'تغير المبيعات عن الشهر السابق %', 'القيمة' => $prior['revenue'] ? Money::number(Money::divide(($s['revenue'] - $prior['revenue']) * 10000, $prior['revenue'])) : '—']];
         $categories = $expenses->groupBy(fn ($r) => $r->category?->name ?? 'أخرى')->map(fn ($g, $name) => ['التصنيف' => $name, 'المبلغ' => (int) $g->sum('amount_cents')])->values()->all();
-        $sources = CustomerOrder::withTrashed()->whereBetween('delivered_on', [$from, $to])->whereNull('cancelled_at')->selectRaw('source, COUNT(*) AS count, SUM(total_cents) AS revenue')->groupBy('source')->get()->map(fn ($r) => ['المصدر' => CustomerOrder::SOURCES[$r->source] ?? $r->source, 'العدد' => (int) $r->count, 'المبيعات' => (int) $r->revenue])->all();
+        $sources = CustomerOrder::withTrashed()->whereDateBetween('delivered_on', [$from, $to])->whereNull('cancelled_at')->selectRaw('source, COUNT(*) AS count, SUM(total_cents) AS revenue')->groupBy('source')->get()->map(fn ($r) => ['المصدر' => CustomerOrder::SOURCES[$r->source] ?? $r->source, 'العدد' => (int) $r->count, 'المبيعات' => (int) $r->revenue])->all();
         $ads = $expenses->where('ledger_category_id', LedgerCategory::where('key', 'ads')->value('id'))->groupBy('platform')->map(function ($g, $platform) use ($from, $to) {
-            $q = CustomerOrder::withTrashed()->whereBetween('delivered_on', [$from, $to])->whereNull('cancelled_at')->where('source', $platform);
+            $q = CustomerOrder::withTrashed()->whereDateBetween('delivered_on', [$from, $to])->whereNull('cancelled_at')->where('source', $platform);
             $count = (clone $q)->count();
             $sales = (int) $q->sum('total_cents');
             $spend = (int) $g->sum('amount_cents');
 
             return ['المنصة' => $platform, 'المبلغ' => $spend, 'الطلبات' => $count, 'تكلفة الطلب' => $count ? Money::divide($spend, $count) : 0, 'العائد لكل جنيه' => Money::number($spend ? Money::divide($sales * 100, $spend) : 0)];
         })->values()->all();
-        $tops = CustomerOrderItem::join('customer_orders', 'customer_orders.id', '=', 'customer_order_items.customer_order_id')->whereBetween('customer_orders.delivered_on', [$from, $to])->whereNull('customer_orders.cancelled_at')->selectRaw('customer_order_items.title, customer_order_items.kind, SUM(customer_order_items.quantity) AS quantity, SUM(customer_order_items.total_cents) AS revenue')->groupBy('customer_order_items.title', 'customer_order_items.kind')->orderByDesc('quantity')->limit(20)->get()->map(fn ($r) => ['الصنف' => $r->title, 'النوع' => CustomerOrderItem::KINDS[$r->kind] ?? 'منتج', 'الكمية' => (int) $r->quantity, 'المبيعات' => (int) $r->revenue])->all();
+        $tops = CustomerOrderItem::join('customer_orders', 'customer_orders.id', '=', 'customer_order_items.customer_order_id')->whereDateBetween('customer_orders.delivered_on', [$from, $to])->whereNull('customer_orders.cancelled_at')->selectRaw('customer_order_items.title, customer_order_items.kind, SUM(customer_order_items.quantity) AS quantity, SUM(customer_order_items.total_cents) AS revenue')->groupBy('customer_order_items.title', 'customer_order_items.kind')->orderByDesc('quantity')->limit(20)->get()->map(fn ($r) => ['الصنف' => $r->title, 'النوع' => CustomerOrderItem::KINDS[$r->kind] ?? 'منتج', 'الكمية' => (int) $r->quantity, 'المبيعات' => (int) $r->revenue])->all();
         $cash = $this->cashRange($from, $to);
-        $daily = CustomerOrder::withTrashed()->whereBetween('delivered_on', [$from, $to])->whereNull('cancelled_at')->selectRaw('delivered_on, SUM(total_cents) AS total')->groupBy('delivered_on')->orderBy('delivered_on')->get()->map(fn ($r) => ['اليوم' => $r->delivered_on->format('d/m/Y'), 'المبيعات' => (int) $r->total])->all();
+        $daily = CustomerOrder::withTrashed()->whereDateBetween('delivered_on', [$from, $to])->whereNull('cancelled_at')->selectRaw('delivered_on, SUM(total_cents) AS total')->groupBy('delivered_on')->orderBy('delivered_on')->get()->map(fn ($r) => ['اليوم' => $r->delivered_on->format('d/m/Y'), 'المبيعات' => (int) $r->total])->all();
         $pendingIds = CustomerOrder::withTrashed()->whereNull('delivered_on')->whereNull('cancelled_at')->select('id');
         $pending = (int) LedgerTransaction::effective()->whereIn('type', ['expense', 'partner_paid_expense'])->whereIn('customer_order_id', $pendingIds)->sum('amount_cents') + (int) SupplierBill::whereIn('customer_order_id', clone $pendingIds)->sum('amount_cents');
-        $explanation = [['البند' => 'تكاليف طلبات لم تسلم بعد', 'المبلغ' => $pending], ['البند' => 'الفلوس مع أراميكس', 'المبلغ' => array_sum(array_intersect_key(app(BalanceService::class)->allBalances($to), Account::where('type', 'courier')->pluck('id')->flip()->all()))], ['البند' => 'المشتريات خلال الشهر', 'المبلغ' => (int) Purchase::whereBetween('occurred_on', [$from, $to])->sum('total_cents')], ['البند' => 'مسحوبات الشركاء', 'المبلغ' => (int) LedgerTransaction::effective()->where('type', 'partner_withdrawal')->whereBetween('occurred_on', [$from, $to])->sum('amount_cents')]];
+        $explanation = [['البند' => 'تكاليف طلبات لم تسلم بعد', 'المبلغ' => $pending], ['البند' => 'الفلوس مع أراميكس', 'المبلغ' => array_sum(array_intersect_key(app(BalanceService::class)->allBalances($to), Account::where('type', 'courier')->pluck('id')->flip()->all()))], ['البند' => 'المشتريات خلال الشهر', 'المبلغ' => (int) Purchase::whereDateBetween('occurred_on', [$from, $to])->sum('total_cents')], ['البند' => 'مسحوبات الشركاء', 'المبلغ' => (int) LedgerTransaction::effective()->where('type', 'partner_withdrawal')->whereDateBetween('occurred_on', [$from, $to])->sum('amount_cents')]];
 
         return ['title' => 'الأرباح والخسائر', 'period' => $month, 'summary' => $summary, 'money_summary' => array_keys($summary), 'sections' => ['المؤشرات' => $indicators, 'المبيعات اليومية' => $daily, 'المصروفات حسب التصنيف' => $categories, 'نصيب الشركاء' => $shares, 'الأكثر مبيعًا' => $tops, 'مصادر الطلبات' => $sources, 'الإعلانات حسب المنصة' => $ads, 'مطابقة الخزنة' => $cash, 'فروق النقدية عن الربح' => $explanation], 'money_columns' => ['المبلغ', 'نصيب الربح', 'المبيعات', 'تكلفة الطلب', 'أول المدة', 'الداخل', 'الخارج', 'آخر المدة'], 'chart' => $daily];
+    }
+
+    /**
+     * "If every open order is delivered and paid, where do I end up?"
+     * Realised profit of the month (delivered orders minus the month's general expenses and salaries)
+     * plus the expected profit of every order not delivered yet (any month), costed with the
+     * current product prices, its supplies, print bill, linked expenses and the seller's commission.
+     */
+    public function forecast(string $month): array
+    {
+        $realised = $this->monthly($month)['summary'];
+        $finance = app(OrderFinanceService::class);
+        $rows = [];
+        $totals = ['revenue' => 0, 'paid' => 0, 'cost' => 0, 'profit' => 0];
+        $open = CustomerOrder::whereNull('delivered_on')->whereNull('cancelled_at')->where('status', '!=', 'cancelled')->orderBy('delivery_date')->orderBy('id')->get();
+        foreach ($open as $order) {
+            $p = $finance->profitability($order);
+            $cost = $p['products'] + $p['supplies'] + $p['printing'] + $p['direct'] + $p['commission'];
+            $rows[] = ['الطلب' => $order->code.' · '.$order->customer_name, 'الحالة' => CustomerOrder::STATUSES[$order->status] ?? $order->status, 'ميعاد التسليم' => $order->delivery_date?->format('d/m/Y') ?? '—', 'القيمة' => $order->total_cents, 'المدفوع' => $order->paid_cents, 'الباقي' => $order->total_cents - $order->paid_cents, 'التكلفة المتوقعة' => $cost, 'الربح المتوقع' => $p['profit']];
+            $totals['revenue'] += $order->total_cents;
+            $totals['paid'] += $order->paid_cents;
+            $totals['cost'] += $cost;
+            $totals['profit'] += $p['profit'];
+        }
+        $general = (int) ($realised['المصروفات العامة'] ?? 0) + (int) ($realised['الرواتب'] ?? 0) + (int) ($realised['عجز العهد'] ?? 0);
+        $summary = [
+            'صافي ربح الشهر المحقق' => (int) ($realised['صافي الربح'] ?? 0),
+            'الطلبات المفتوحة' => count($rows),
+            'قيمة الطلبات المفتوحة' => $totals['revenue'],
+            'باقي تحصيله منها' => $totals['revenue'] - $totals['paid'],
+            'تكلفتها المتوقعة' => $totals['cost'],
+            'ربحها المتوقع' => $totals['profit'],
+            'مصروفات الشهر ورواتبه' => $general,
+            'صافي الربح المتوقع' => (int) ($realised['صافي الربح'] ?? 0) + $totals['profit'],
+        ];
+        $explanation = [
+            ['البند' => 'مجمل ربح الطلبات اللي اتسلمت الشهر ده', 'المبلغ' => (int) ($realised['مجمل الربح'] ?? 0)],
+            ['البند' => '+ الإيرادات الأخرى', 'المبلغ' => (int) ($realised['الإيرادات الأخرى'] ?? 0)],
+            ['البند' => '− المصروفات العامة والرواتب وعجز العهد (اللي اتصرفت فعلاً)', 'المبلغ' => -$general],
+            ['البند' => '= صافي الربح المحقق', 'المبلغ' => (int) ($realised['صافي الربح'] ?? 0)],
+            ['البند' => '+ الربح المتوقع من الطلبات المفتوحة لو اتسلمت كلها', 'المبلغ' => $totals['profit']],
+            ['البند' => '= صافي الربح المتوقع', 'المبلغ' => $summary['صافي الربح المتوقع']],
+        ];
+
+        return ['title' => 'الربح المتوقع لو كل الطلبات اتسلمت', 'period' => $month, 'summary' => $summary, 'money_summary' => array_values(array_diff(array_keys($summary), ['الطلبات المفتوحة'])), 'sections' => ['الحسبة' => $explanation, 'الطلبات المفتوحة' => $rows], 'money_columns' => ['المبلغ', 'القيمة', 'المدفوع', 'الباقي', 'التكلفة المتوقعة', 'الربح المتوقع'], 'note' => 'تكلفة المنتجات محسوبة بسعر التكلفة الحالي، والطباعة والمستلزمات والشحن المسجل على الطلب، وعمولة الموظف. أي مصروف لسه ماتصرفش مش داخل.'];
     }
 
     public function cashRange(string $from, string $to): array
     {
         $balances = app(BalanceService::class);
         $opening = $balances->allBalances(CarbonImmutable::parse($from)->subDay()->toDateString());
-        $rows = LedgerTransaction::whereBetween('occurred_on', [$from, $to])->get();
+        $rows = LedgerTransaction::whereDateBetween('occurred_on', [$from, $to])->get();
 
         return Account::all()->map(function ($a) use ($opening, $rows) {
             $in = (int) $rows->where('to_account_id', $a->id)->sum('amount_cents');
@@ -198,12 +246,12 @@ class ReportService
         }
         $sections = [$title => $rows];
         if ($kind === 'courier') {
-            $settlements = CourierSettlement::whereNull('reversed_at')->whereBetween('occurred_on', [$from, $to])->get();
+            $settlements = CourierSettlement::whereNull('reversed_at')->whereDateBetween('occurred_on', [$from, $to])->get();
             $sections['التسويات والعمولات'] = $settlements->map(fn ($s) => ['التاريخ' => $s->occurred_on->format('d/m/Y'), 'المتوقع' => (int) $s->expected_cents, 'المستلم' => (int) $s->received_cents, 'العمولة' => (int) $s->fee_cents, 'الزيادة' => (int) $s->surplus_cents])->all();
             $sections['متوسط العمولة'] = [['المبلغ' => $settlements->count() ? Money::divide((int) $settlements->sum('fee_cents'), $settlements->count()) : 0]];
         }
         if ($kind === 'inventory') {
-            $sections['استهلاك الأصناف'] = StockMovement::with('product')->whereNotNull('customer_order_id')->whereBetween('occurred_on', [$from, $to])->get()->groupBy('product_id')->map(fn ($g) => ['الصنف' => $g->first()->product?->name, 'صافي الكمية المستهلكة' => -(int) $g->sum('quantity')])->values()->all();
+            $sections['استهلاك الأصناف'] = StockMovement::with('product')->whereNotNull('customer_order_id')->whereDateBetween('occurred_on', [$from, $to])->get()->groupBy('product_id')->map(fn ($g) => ['الصنف' => $g->first()->product?->name, 'صافي الكمية المستهلكة' => -(int) $g->sum('quantity')])->values()->all();
         }
 
         return ['title' => $title, 'period' => $month, 'summary' => [], 'money_summary' => [], 'sections' => $sections, 'money_columns' => ['سعر التكلفة', 'المتوقع', 'المستلم', 'العمولة', 'الزيادة', 'المساهمات', 'المصروفات الشخصية', 'المسحوبات', 'صافي الفترة', 'الصافي التراكمي', 'قيمة المخزون', 'المبلغ', 'الفواتير', 'الرصيد', 'المدفوع', 'خصم السلف', 'السلف المفتوحة', 'النقدية']];

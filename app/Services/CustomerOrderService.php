@@ -16,6 +16,7 @@ use App\Models\StockLocation;
 use App\Services\Finance\LedgerService;
 use App\Services\Inventory\InventoryService;
 use App\Services\Inventory\PurchaseService;
+use App\Services\Orders\CommissionService;
 use App\Services\Orders\OrderFinanceService;
 use App\Support\CairoDate;
 use App\Support\Money;
@@ -97,12 +98,23 @@ class CustomerOrderService
                 $order->source = $data['source'] ?? $order->source ?? 'other';
                 $order->delivery_method = $data['delivery_method'] ?? $order->delivery_method ?? 'aramex';
                 $order->delivery_employee_id = $order->delivery_method === 'employee' ? ($data['delivery_employee_id'] ?? $order->delivery_employee_id) : null;
+                $staff = auth()->user()?->employee;
+                if (! $existing) {
+                    // The employee who takes the order owns it (commission); managers may pick someone else.
+                    $order->sales_employee_id = $staff?->id;
+                }
+                if (array_key_exists('sales_employee_id', $data) && auth()->user()?->can('employees.view')) {
+                    $order->sales_employee_id = $data['sales_employee_id'] ?: null;
+                }
                 if (auth()->user()?->restrictToOwnCustody()) {
-                    $employee = auth()->user()->employee;
-                    abort_unless($employee && $employee->is_active, 403);
-                    $order->delivery_method = 'employee';
-                    $order->delivery_employee_id = $employee->id;
-                    $data['stock_location_id'] = $employee->stockLocation?->id;
+                    abort_unless($staff && $staff->is_active, 403);
+                    // An employee only delivers as themselves, from their own custody; other orders ship from the main store.
+                    if ($order->delivery_method === 'employee') {
+                        $order->delivery_employee_id = $staff->id;
+                        $data['stock_location_id'] = $staff->stockLocation?->id;
+                    } else {
+                        $data['stock_location_id'] = $order->stock_location_id ?? StockLocation::where('is_default', true)->value('id');
+                    }
                 }
                 if ($order->stock_deducted_at && ! empty($data['stock_location_id']) && $data['stock_location_id'] != $order->stock_location_id) {
                     throw ValidationException::withMessages(['stock_location_id' => 'لا يمكن تغيير المخزن بعد الخصم.']);
@@ -195,9 +207,7 @@ class CustomerOrderService
                         throw ValidationException::withMessages(['payment_account_id' => 'حدد حساب العربون.']);
                     }
                     $account = Account::findOrFail($data['payment_account_id']);
-                    if (auth()->user()?->restrictToOwnCustody()) {
-                        abort_unless($account->employee_id === auth()->user()->employee?->id, 403);
-                    }
+                    abort_unless(auth()->user()?->canReceiveInto($account), 403);
                     $finance->recordPayment($order, $paid, $account->id, CairoDate::today(), $data['idempotency_key']);
                 }
                 if (isset($data['actual_shipping']) && auth()->user()?->can('orders.view_costs')) {
@@ -220,6 +230,10 @@ class CustomerOrderService
                     $finance->markDelivered($order, CairoDate::today(), $data['payment_account_id'] ?? null);
                 }
                 $finance->recalculate($order->refresh());
+                if ($existing) {
+                    // Edits after delivery (amounts or the sales employee) re-price the commission.
+                    app(CommissionService::class)->sync($order->refresh(), true);
+                }
                 $this->revision($order, $userId, $existing ? 'تعديل الطلب' : 'إنشاء الطلب');
 
                 return $order->refresh();

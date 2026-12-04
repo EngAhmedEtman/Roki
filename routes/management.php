@@ -29,6 +29,7 @@ Route::middleware(['auth', 'active', 'staff'])->prefix('admin')->name('admin.')-
     Route::get('employees', [F::class, 'employees'])->middleware('can:employees.view')->name('employees');
     Route::post('employees', [F::class, 'saveEmployee'])->middleware('can:employees.manage')->name('employees.store');
     Route::post('employees/{employee}', [F::class, 'saveEmployee'])->middleware('can:employees.manage')->name('employees.update');
+    Route::post('employees/{employee}/commission', [F::class, 'payCommission'])->middleware('can:salaries.pay')->name('employees.commission');
     Route::get('periods', [F::class, 'periods'])->middleware('can:periods.lock')->name('periods');
     Route::post('periods', [F::class, 'period'])->middleware('can:periods.lock')->name('periods.store');
     Route::post('orders/{order}/payments', [OrderFinanceController::class, 'payment'])->middleware('can:orders.payments')->name('orders.payment');
@@ -66,6 +67,7 @@ Route::middleware(['auth', 'active', 'staff'])->prefix('admin')->name('admin.')-
     Route::post('my-custody/expense', [CustodyController::class, 'expense'])->middleware('can:custody.own')->name('custody.expense');
     Route::post('my-custody/remit', [CustodyController::class, 'remit'])->middleware('can:custody.own')->name('custody.remit');
     Route::post('custody/remittances/{remittance}/receive', [CustodyController::class, 'receive'])->middleware('can:custody.approve')->name('custody.receive');
+    Route::get('reports', [ReportController::class, 'index'])->middleware('can:reports.view')->name('reports.index');
     foreach (ReportController::ABILITIES as $kind => $ability) {
         Route::get('reports/'.$kind, [ReportController::class, 'show'])->middleware('can:'.$ability)->name('reports.'.$kind);
     }

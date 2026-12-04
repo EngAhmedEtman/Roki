@@ -1,28 +1,20 @@
 @extends('layouts.admin')
 @section('title', $report['title'])
 @php
-    $tabs = ['daily' => 'اليومي', 'monthly' => 'الأرباح الشهرية', 'partners' => 'الشركاء', 'courier' => 'أراميكس', 'inventory' => 'المخزون', 'custody' => 'العهد', 'suppliers' => 'الموردون', 'salaries' => 'الرواتب'];
     $isDaily = $kind === 'daily';
     $field = $isDaily ? 'date' : 'month';
     $period = $report['period'];
     $prev = $isDaily ? \Carbon\Carbon::parse($period)->subDay()->toDateString() : \Carbon\Carbon::parse($period.'-01')->subMonthNoOverflow()->format('Y-m');
     $next = $isDaily ? \Carbon\Carbon::parse($period)->addDay()->toDateString() : \Carbon\Carbon::parse($period.'-01')->addMonthNoOverflow()->format('Y-m');
-    $icons = ['صافي الربح' => ['trending-up', 'success'], 'المبيعات' => ['shopping-bag', 'primary'], 'المصروفات' => ['receipt', 'danger'], 'تكلفة الطلبات' => ['package', 'warning']];
+    $icons = ['صافي الربح' => ['trending-up', 'success'], 'صافي الربح المتوقع' => ['telescope', 'violet'], 'ربحها المتوقع' => ['trending-up', 'success'], 'المبيعات' => ['shopping-bag', 'primary'], 'المصروفات' => ['receipt', 'danger'], 'تكلفة الطلبات' => ['package', 'warning']];
     $tones = ['primary', 'success', 'info', 'violet', 'warning', 'neutral'];
 @endphp
 @section('content')
-    <x-ui.page-header :title="$report['title']" :description="'الفترة: '.$period">
+    <x-ui.page-header :title="$report['title']" :description="'الفترة: '.$period" :back="auth()->user()->can('reports.view') ? route('admin.reports.index') : null" :crumbs="auth()->user()->can('reports.view') ? ['التقارير' => route('admin.reports.index'), $report['title'] => null] : []">
         <button type="button" class="btn btn-outline" onclick="print()"><i data-lucide="printer"></i>طباعة</button>
         @can('reports.export')<a class="btn btn-outline" href="{{ route('admin.reports.export', ['kind' => $kind] + request()->query()) }}"><i data-lucide="file-spreadsheet"></i>تصدير Excel</a>@endcan
     </x-ui.page-header>
 
-    <nav class="tabs no-print" aria-label="التقارير">
-        @foreach($tabs as $key => $label)
-            @can(\App\Http\Controllers\ReportController::ABILITIES[$key])
-                <a href="{{ route('admin.reports.'.$key) }}" @if($kind === $key) aria-current="page" @endif>{{ $label }}</a>
-            @endcan
-        @endforeach
-    </nav>
 
     <form class="toolbar no-print" method="get">
         <a class="btn btn-outline btn-icon" href="{{ request()->fullUrlWithQuery([$field => $prev]) }}" aria-label="السابق" title="السابق"><i data-lucide="chevron-right"></i></a>
@@ -34,6 +26,8 @@
     </form>
 
     <div class="print-only mb-4"><img src="{{ route('brand.logo') }}" alt="Roki" width="80"><p>{{ $report['title'] }} · {{ $period }} · طُبع في {{ now('Africa/Cairo')->format('d/m/Y H:i') }}</p></div>
+
+    @if(! empty($report['note']))<div class="callout tone-info mb-4">{{ $report['note'] }}</div>@endif
 
     @if($report['summary'])
         <div class="metrics">

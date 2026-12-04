@@ -24,6 +24,7 @@
         <x-ui.select name="payment_status" label="الدفع" :options="\App\Models\CustomerOrder::PAYMENT_STATUSES" :value="request('payment_status')" placeholder="الكل" />
         <x-ui.select name="source" label="المصدر" :options="\App\Models\CustomerOrder::SOURCES" :value="request('source')" placeholder="الكل" />
         <x-ui.select name="delivery_method" label="التسليم" :options="$methods" :value="request('delivery_method')" placeholder="الكل" />
+        @can('employees.view')<x-ui.select name="sales_employee_id" label="الموظف" :options="\App\Models\Employee::orderBy('name')->pluck('name', 'id')" :value="request('sales_employee_id')" placeholder="الكل" />@endcan
         <div class="field" style="flex:0 0 auto">
             <span class="field__label">&nbsp;</span>
             <div class="flex gap-3">

@@ -61,6 +61,16 @@ class User extends Authenticatable
         return $this->hasOne(Employee::class);
     }
 
+    /** Accounts a user may record customer money into: employees see company accounts and their own custody, never balances. */
+    public function canReceiveInto(Account $account): bool
+    {
+        if (! $this->restrictToOwnCustody()) {
+            return true;
+        }
+
+        return $account->is_active && $account->type !== 'courier' && ($account->employee_id === null || $account->employee_id === $this->employee?->id);
+    }
+
     public function restrictToOwnCustody(): bool
     {
         return ($this->role?->key === 'employee' || $this->can('custody.own')) && ! $this->can('accounts.view');

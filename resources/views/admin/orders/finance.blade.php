@@ -53,7 +53,7 @@
     @php $profit = app(\App\Services\Orders\OrderFinanceService::class)->profitability($order); @endphp
     <x-ui.panel :title="'ربحية الطلب'.($order->delivered_on ? '' : ' — تقديري')" icon="trending-up" tone="violet">
         <dl class="summary-list">
-            @foreach(['revenue' => 'إيراد الطلب', 'products' => 'تكلفة المنتجات', 'supplies' => 'المستلزمات', 'printing' => 'الطباعة (كروت واستيكرات)', 'direct' => 'الشحن والتكاليف المباشرة'] as $key => $label)
+            @foreach(['revenue' => 'إيراد الطلب', 'products' => 'تكلفة المنتجات', 'supplies' => 'المستلزمات', 'printing' => 'الطباعة (كروت واستيكرات)', 'direct' => 'الشحن والتكاليف المباشرة', 'commission' => 'عمولة الموظف'] as $key => $label)
                 <div><dt>{{ $label }}</dt><dd><x-ui.money :cents="$profit[$key]" /></dd></div>
             @endforeach
             <div class="is-total"><dt>صافي ربح الطلب</dt><dd @class(['text-danger' => $profit['profit'] < 0, 'text-success' => $profit['profit'] > 0])><x-ui.money :cents="$profit['profit']" /></dd></div>
@@ -75,7 +75,7 @@
             <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
             <div class="form-grid form-grid--1">
                 <x-ui.money-input name="amount" label="المبلغ" :value="$order->balance_cents > 0 ? \App\Support\Money::number($order->balance_cents) : ''" />
-                <x-ui.account-select name="account_id" label="اتحوّل على" required />
+                <x-ui.account-select name="account_id" label="اتحوّل على" required receive />
                 <x-ui.input type="date" name="occurred_on" label="التاريخ" :value="\App\Support\CairoDate::today()" required />
             </div>
         </x-ui.modal>
@@ -85,7 +85,7 @@
             <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
             <div class="form-grid form-grid--1">
                 <x-ui.input name="reason" label="السبب" required maxlength="3000" />
-                <x-ui.account-select name="account_id" label="انقلها لحساب (اختياري)" placeholder="بدون — عكس فقط" />
+                <x-ui.account-select name="account_id" label="انقلها لحساب (اختياري)" placeholder="بدون — عكس فقط" receive />
             </div>
         </x-ui.modal>
     @endcan
@@ -96,7 +96,7 @@
             <div class="form-grid form-grid--1">
                 <x-ui.input type="date" name="occurred_on" label="التاريخ" :value="\App\Support\CairoDate::today()" required />
                 <div data-depends="status" data-depends-value="delivered,cancelled">
-                    <x-ui.account-select name="account_id" label="حساب التحصيل أو رد العربون" :with-courier="true" placeholder="حسب طريقة التسليم" hint="عند التسليم: سيبه فاضي لأراميكس أو عهدة الموظف." />
+                    <x-ui.account-select name="account_id" label="حساب التحصيل أو رد العربون" :with-courier="true" receive placeholder="حسب طريقة التسليم" hint="عند التسليم: سيبه فاضي لأراميكس أو عهدة الموظف." />
                 </div>
                 <div data-depends="status" data-depends-value="cancelled">
                     <x-ui.select name="deposit" label="العربون" :options="['refund' => 'يترد للعميل', 'forfeit' => 'غير مسترد (إيراد)']" value="refund" />

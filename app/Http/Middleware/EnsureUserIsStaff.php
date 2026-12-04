@@ -16,7 +16,8 @@ class EnsureUserIsStaff
         if ($request->user()->restrictToOwnCustody()) {
             $order = $request->route('order');
             if ($order instanceof CustomerOrder) {
-                abort_unless($order->delivery_employee_id === $request->user()->employee?->id, 403);
+                $mine = $request->user()->employee?->id;
+                abort_unless($mine && ($order->delivery_employee_id === $mine || $order->sales_employee_id === $mine), 403);
             }
         }
         $response = $next($request);

@@ -29,6 +29,12 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Date columns are stored as "Y-m-d 00:00:00"; a plain whereBetween with "Y-m-d" drops the last day.
+        \Illuminate\Database\Query\Builder::macro('whereDateBetween', function (string $column, array $range) {
+            [$from, $to] = array_values($range);
+
+            return $this->where($column, '>=', substr((string) $from, 0, 10))->where($column, '<=', substr((string) $to, 0, 10).' 23:59:59');
+        });
         Gate::before(function ($user, $ability) {
             if (! $user->isActive()) {
                 return false;

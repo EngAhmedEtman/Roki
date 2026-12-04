@@ -36,9 +36,15 @@ class AdminController extends Controller
             $data['ownBalance'] = $user->employee?->account ? app(BalanceService::class)->accountBalance($user->employee->account) : 0;
         }
 
+        $staff = $user->employee;
+        if ($staff && ($staff->commission_type !== 'none' || \App\Models\CustomerOrder::where('sales_employee_id', $staff->id)->whereNotNull('commission_cents')->exists())) {
+            $commissions = app(\App\Services\Orders\CommissionService::class);
+            $data['myCommission'] = $commissions->position($staff) + ['label' => $staff->commissionLabel(), 'schedule' => \App\Models\Employee::COMMISSION_SCHEDULES[$staff->commission_schedule] ?? '', 'orders' => $commissions->orders($staff, 8)];
+        }
+
         if ($user->can('orders.view')) {
             $data['recentOrders'] = \App\Models\CustomerOrder::query()
-                ->when($user->restrictToOwnCustody(), fn ($q) => $q->where('delivery_employee_id', $user->employee?->id ?? 0))
+                ->when($user->restrictToOwnCustody(), fn ($q) => $q->forEmployee($user->employee?->id))
                 ->latest('id')->limit(6)->get();
         }
 

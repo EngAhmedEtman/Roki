@@ -65,7 +65,7 @@ class CustomerOrderRequest extends FormRequest
             'delivery_date' => 'nullable|date_format:Y-m-d', 'notes' => 'nullable|string|max:10000',
             'discount' => $money, 'shipping' => $money, 'paid' => $money,
             'source' => ['nullable', Rule::in(array_keys(CustomerOrder::SOURCES))],
-            'delivery_method' => 'nullable|in:aramex,employee,pickup', 'delivery_employee_id' => 'required_if:delivery_method,employee|nullable|exists:employees,id',
+            'delivery_method' => 'nullable|in:aramex,employee,pickup', 'sales_employee_id' => 'nullable|exists:employees,id', 'delivery_employee_id' => 'required_if:delivery_method,employee|nullable|exists:employees,id',
             'courier_account_id' => 'nullable|exists:accounts,id', 'payment_account_id' => 'nullable|exists:accounts,id', 'idempotency_key' => 'required|uuid',
             'actual_shipping' => ['nullable', 'regex:/^\d{1,12}(\.\d{1,2})?$/D'], 'shipping_account_id' => 'nullable|exists:accounts,id',
             'print_cost' => ['nullable', 'regex:/^\d{1,12}(\.\d{1,2})?$/D'], 'print_supplier_id' => 'nullable|exists:suppliers,id', 'stock_location_id' => 'nullable|exists:stock_locations,id',

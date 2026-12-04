@@ -63,6 +63,7 @@ class OrderFinanceService
             $values['collected_at'] = $order->collected_at ?? now();
         }
         $order->forceFill($values)->save();
+        app(CommissionService::class)->sync($order);
     }
 
     public function markDelivered(CustomerOrder $order, string $date, ?int $account = null, ?string $key = null): void
@@ -166,7 +167,9 @@ class OrderFinanceService
         $print = (int) SupplierBill::where('customer_order_id', $order->id)->where('type', 'print')->sum('amount_cents');
         $direct = (int) $order->transactions()->effective()->whereIn('type', ['expense', 'partner_paid_expense'])->sum('amount_cents');
 
-        return ['revenue' => $order->total_cents, 'products' => $product, 'supplies' => $supplies, 'printing' => $print, 'direct' => $direct, 'profit' => $order->total_cents - $product - $supplies - $print - $direct];
+        $commission = (int) ($order->commission_cents ?? ($order->delivered_on ? 0 : (app(CommissionService::class)->calculate($order) ?? 0)));
+
+        return ['revenue' => $order->total_cents, 'products' => $product, 'supplies' => $supplies, 'printing' => $print, 'direct' => $direct, 'commission' => $commission, 'profit' => $order->total_cents - $product - $supplies - $print - $direct - $commission];
     }
 
     private function fail(string $message): never

@@ -15,6 +15,7 @@ use App\Models\StockLocation;
 use App\Models\Supplier;
 use App\Services\ActivityLogger;
 use App\Services\Finance\BalanceService;
+use App\Services\Orders\CommissionService;
 use App\Services\Finance\LedgerService;
 use App\Services\Finance\PayrollService;
 use App\Services\Finance\PeriodLockService;
@@ -43,7 +44,7 @@ class FinanceController extends Controller
         $from = $range['from'] ?? date('Y-m-01', strtotime(CairoDate::today()));
         $to = $range['to'] ?? CairoDate::today();
         $opening = $balances->accountBalance($account, CarbonImmutable::parse($from)->subDay()->toDateString());
-        $rows = LedgerTransaction::with(['fromAccount', 'toAccount', 'category'])->where(fn ($q) => $q->where('from_account_id', $account->id)->orWhere('to_account_id', $account->id))->whereBetween('occurred_on', [$from, $to])->orderBy('occurred_on')->orderBy('id')->get();
+        $rows = LedgerTransaction::with(['fromAccount', 'toAccount', 'category'])->where(fn ($q) => $q->where('from_account_id', $account->id)->orWhere('to_account_id', $account->id))->whereDateBetween('occurred_on', [$from, $to])->orderBy('occurred_on')->orderBy('id')->get();
         $running = $opening;
         foreach ($rows as $row) {
             $running += ($row->to_account_id === $account->id ? $row->amount_cents : 0) - ($row->from_account_id === $account->id ? $row->amount_cents : 0);
@@ -130,7 +131,7 @@ class FinanceController extends Controller
             'fees' => 0,
         ];
         if ($mode === 'transfer') {
-            $summary['fees'] = (int) LedgerTransaction::effective()->where('type', 'expense')->where('ledger_category_id', LedgerCategory::where('key', 'transfer_fee')->value('id'))->whereBetween('occurred_on', [$filters['from'], $filters['to']])->sum('amount_cents');
+            $summary['fees'] = (int) LedgerTransaction::effective()->where('type', 'expense')->where('ledger_category_id', LedgerCategory::where('key', 'transfer_fee')->value('id'))->whereDateBetween('occurred_on', [$filters['from'], $filters['to']])->sum('amount_cents');
         }
 
         return view('admin.finance.entry', [
@@ -172,6 +173,9 @@ class FinanceController extends Controller
             'expense','partner_paid_expense' => 'expenses.create','other_income' => 'income.create','transfer' => 'transfers.create','partner_contribution','partner_withdrawal','partner_settlement' => 'partners.manage','salary','employee_advance' => 'salaries.pay','supplier_payment' => 'suppliers.pay','opening_balance' => 'accounts.manage',default => abort(422)
         };
         Gate::authorize($ability);
+        if (! empty($d['ledger_category_id']) && (int) $d['ledger_category_id'] === (int) app(CommissionService::class)->categoryId()) {
+            throw ValidationException::withMessages(['ledger_category_id' => 'العمولات بتتصرف من صفحة الموظفين عشان تتخصم من حساب الموظف.']);
+        }
         $row = collect($d)->except(['amount', 'fee', 'deduction', 'account_id', 'receipt', 'idempotency_key'])->filter(fn ($v) => $v !== null && $v !== '')->all();
         $row['amount_cents'] = Money::parse($d['amount']);
         $rows = [$row];
@@ -303,21 +307,33 @@ class FinanceController extends Controller
         return back()->with('success', 'تم حفظ الشركاء.');
     }
 
-    public function employees(BalanceService $balances)
+    public function employees(BalanceService $balances, CommissionService $commissions)
     {
         $employees = Employee::with('account')->orderByDesc('is_active')->orderBy('name')->get();
 
         return view('admin.finance.employees', [
             'employees' => $employees,
+            'commissions' => $employees->mapWithKeys(fn ($e) => [$e->id => $commissions->position($e)]),
             'balances' => $balances,
             'accountBalances' => $balances->allBalances(),
-            'rows' => LedgerTransaction::with(['fromAccount', 'toAccount', 'category', 'creator', 'employee'])->whereIn('type', ['salary', 'employee_advance', 'advance_deduction'])->whereNull('reversal_of_id')->latest('occurred_on')->latest('id')->paginate(20),
+            'rows' => LedgerTransaction::with(['fromAccount', 'toAccount', 'category', 'creator', 'employee'])->where(fn ($q) => $q->whereIn('type', ['salary', 'employee_advance', 'advance_deduction'])->orWhere(fn ($c) => $c->where('type', 'expense')->where('ledger_category_id', $commissions->categoryId())))->whereNull('reversal_of_id')->latest('occurred_on')->latest('id')->paginate(20),
         ]);
     }
 
     public function saveEmployee(Request $r, ?Employee $employee = null)
     {
-        $data = $r->validate(['name' => 'required|string|max:200', 'phone' => 'nullable|string|max:30', 'salary' => 'nullable|string', 'is_active' => 'required|boolean', 'hired_on' => 'nullable|date_format:Y-m-d']);
+        $data = $r->validate(['name' => 'required|string|max:200', 'phone' => 'nullable|string|max:30', 'salary' => 'nullable|string', 'is_active' => 'required|boolean', 'hired_on' => 'nullable|date_format:Y-m-d',
+            'commission_type' => ['nullable', Rule::in(array_keys(Employee::COMMISSION_TYPES))], 'commission_value' => ['nullable', 'regex:/^\d{1,8}([.,]\d{1,2})?$/D'], 'commission_schedule' => ['nullable', Rule::in(array_keys(Employee::COMMISSION_SCHEDULES))]],
+            ['commission_value.regex' => 'اكتب رقم صحيح للعمولة.']);
+        $type = $data['commission_type'] ?? 'none';
+        $value = (string) str_replace(',', '.', (string) ($data['commission_value'] ?? ''));
+        if ($type !== 'none' && ((float) $value <= 0 || ($type === 'percent' && (float) $value > 100))) {
+            throw ValidationException::withMessages(['commission_value' => $type === 'percent' ? 'النسبة لازم تكون بين 0 و100.' : 'اكتب قيمة العمولة.']);
+        }
+        $data['commission_type'] = $type;
+        // Fixed commission is kept in cents; percent in basis points (2.5% = 250).
+        $data['commission_value'] = $type === 'none' ? 0 : Money::parse($value ?: '0');
+        $data['commission_schedule'] = $data['commission_schedule'] ?? 'monthly';
         DB::transaction(function () use ($data, $employee) {
             $data['monthly_salary_cents'] = Money::parse($data['salary'] ?? '0');
             unset($data['salary']);
@@ -333,6 +349,17 @@ class FinanceController extends Controller
         });
 
         return back()->with('success', 'تم حفظ الموظف وعهدته.');
+    }
+
+    public function payCommission(Request $r, Employee $employee, CommissionService $commissions)
+    {
+        $d = $r->validate(['amount' => 'required|string|max:30', 'from_account_id' => 'required|exists:accounts,id', 'occurred_on' => 'required|date_format:Y-m-d', 'notes' => 'nullable|string|max:3000', 'idempotency_key' => 'required|uuid']);
+        if (LedgerTransaction::where('idempotency_key', $d['idempotency_key'])->exists()) {
+            return back()->with('success', 'سبق حفظ العملية.');
+        }
+        $commissions->pay($employee, Money::parse(Money::normalize($d['amount'])), (int) $d['from_account_id'], $d['occurred_on'], $d['idempotency_key'], $d['notes'] ?? null);
+
+        return back()->with('success', 'تم صرف العمولة لـ'.$employee->name.'.');
     }
 
     public function periods()

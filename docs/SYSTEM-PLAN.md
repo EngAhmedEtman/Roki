@@ -325,7 +325,7 @@ timestamps
 | **قفل الشهور** `admin/periods` | قايمة الشهور وحالة كل شهر. المالك يقفل ويفتح، والسبب لازم يتكتب | `periods.lock` |
 
 ### 2.3 التصنيفات الجاهزة (`is_system`)
-- **مصروفات:** `ads` إعلانات، `shipping` شحن، `printing` طباعة، `courier_fee` عمولة تحويل أراميكس، `transfer_fee` عمولات تحويل، `salaries` رواتب، `transport` مواصلات وتوصيل، `packaging_misc` تغليف متنوع، `tools` أدوات ومعدات، `custody_shortage` عجز عهدة، `other` أخرى.
+- **مصروفات:** `ads` إعلانات، `shipping` شحن، `printing` طباعة، `courier_fee` عمولة تحويل أراميكس، `transfer_fee` عمولات تحويل، `salaries` رواتب، `transport` مواصلات وتوصيل، `packaging_misc` تغليف متنوع، `tools` أدوات ومعدات، `custody_shortage` عجز عهدة، `other` أخرى. و`commissions` عمولات الموظفين (بتتصرف من صفحة الموظفين بس، وبتتحسب في الربح في شهر تسليم الطلب مش شهر الصرف).
 - **إيرادات أخرى:** `design_sale` بيع تصميم، `stamp_sale` بيع بصمة، `forfeited_deposit` عربون غير مسترد، `custody_surplus` زيادة عهدة، `courier_surplus` فرق تحويل أراميكس، `other` أخرى.
 
 ### 2.4 بداية التشغيل

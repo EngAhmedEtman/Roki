@@ -2,7 +2,7 @@
 @section('title', 'الأصناف والمخزون')
 @php $costs = auth()->user()->can('inventory.view_costs'); @endphp
 @section('content')
-    <x-ui.page-header title="الأصناف والمخزون" description="سعر التكلفة = آخر سعر شراء (أو السعر اللي تحدده). قيمة المخزون = الكمية × سعر التكلفة الحالي.">
+    <x-ui.page-header title="الأصناف والمخزون" :description="auth()->user()->can('inventory.view_costs') ? 'سعر التكلفة = آخر سعر شراء (أو السعر اللي تحدده). قيمة المخزون = الكمية × سعر التكلفة الحالي.' : 'الأصناف المتاحة وكمياتها.'">
         @can('inventory.manage')
             <button type="button" class="btn btn-ghost" data-modal-open="category-form"><i data-lucide="tags"></i>تصنيف</button>
             <button type="button" class="btn btn-outline" data-modal-open="template-form"><i data-lucide="package-open"></i>قالب تغليف</button>

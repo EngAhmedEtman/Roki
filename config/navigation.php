@@ -11,10 +11,9 @@ return [
         ['admin.courier', 'courier.view', 'تحصيلات أراميكس', 'truck', 'admin.courier*'],
     ],
     'المالية' => [
-        ['admin.treasury', 'accounts.view', 'الخزنة والحسابات', 'wallet', 'admin.treasury|admin.accounts.*'],
+        ['admin.treasury', 'accounts.view', 'الخزنة والحسابات', 'wallet', 'admin.treasury|admin.accounts.*|admin.transfers'],
         ['admin.expenses', 'expenses.create', 'المصروفات', 'receipt', 'admin.expenses'],
         ['admin.income', 'income.create', 'إيرادات أخرى', 'hand-coins', 'admin.income'],
-        ['admin.transfers', 'transfers.create', 'التحويلات', 'arrow-left-right', 'admin.transfers'],
         ['admin.transactions', 'transactions.view', 'سجل الحركات', 'list', 'admin.transactions'],
         ['admin.partners', 'partners.view', 'الشركاء', 'handshake', 'admin.partners'],
         ['admin.employees', 'employees.view', 'الموظفون والرواتب', 'id-card', 'admin.employees'],
@@ -28,11 +27,7 @@ return [
         ['admin.my-custody', 'custody.own', 'عهدتي', 'briefcase', 'admin.my-custody'],
     ],
     'التقارير' => [
-        ['admin.reports.daily', 'reports.daily', 'التقرير اليومي', 'calendar-days', 'admin.reports.daily'],
-        ['admin.reports.monthly', 'reports.profit', 'الأرباح والخسائر', 'chart-column', 'admin.reports.monthly'],
-        ['admin.reports.partners', 'reports.partners', 'تقرير الشركاء', 'chart-pie', 'admin.reports.partners'],
-        ['admin.reports.courier', 'courier.view', 'تقرير أراميكس', 'truck', 'admin.reports.courier'],
-        ['admin.reports.inventory', 'inventory.view_costs', 'تقرير المخزون', 'warehouse', 'admin.reports.inventory'],
+        ['admin.reports.index', 'reports.view', 'كل التقارير', 'chart-column', 'admin.reports.*'],
     ],
     'الموقع' => [
         ['admin.designs.index', 'site.designs', 'التصميمات', 'image', 'admin.designs.*'],

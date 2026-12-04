@@ -20,7 +20,18 @@ class CustomerOrder extends Model
 
     protected function casts(): array
     {
-        return ['delivery_date' => 'date', 'delivered_on' => 'date', 'collected_at' => 'datetime', 'cancelled_at' => 'datetime', 'stock_deducted_at' => 'datetime', 'version' => 'integer', 'subtotal_cents' => 'integer', 'discount_cents' => 'integer', 'shipping_cents' => 'integer', 'total_cents' => 'integer', 'paid_cents' => 'integer'];
+        return ['delivery_date' => 'date', 'delivered_on' => 'date', 'collected_at' => 'datetime', 'cancelled_at' => 'datetime', 'stock_deducted_at' => 'datetime', 'version' => 'integer', 'subtotal_cents' => 'integer', 'discount_cents' => 'integer', 'shipping_cents' => 'integer', 'total_cents' => 'integer', 'paid_cents' => 'integer', 'commission_cents' => 'integer'];
+    }
+
+    public function salesEmployee()
+    {
+        return $this->belongsTo(Employee::class, 'sales_employee_id');
+    }
+
+    /** Orders an employee works on: the ones they took (sales) or deliver themselves. */
+    public function scopeForEmployee($query, ?int $employee)
+    {
+        return $query->where(fn ($q) => $q->where('sales_employee_id', $employee ?? 0)->orWhere('delivery_employee_id', $employee ?? 0));
     }
 
     public function customer()

@@ -29,7 +29,7 @@ class BalanceService
     public function partnerPosition(Partner|int $partner, ?array $range = null): array
     {
         $id = $partner instanceof Partner ? $partner->id : $partner;
-        $rows = LedgerTransaction::effective()->where(fn ($q) => $q->where('partner_id', $id)->orWhere('counter_partner_id', $id))->when($range, fn ($q) => $q->whereBetween('occurred_on', $range))->get();
+        $rows = LedgerTransaction::effective()->where(fn ($q) => $q->where('partner_id', $id)->orWhere('counter_partner_id', $id))->when($range, fn ($q) => $q->whereDateBetween('occurred_on', $range))->get();
         $result = ['contributions' => 0, 'expenses' => 0, 'withdrawals' => 0, 'settlements_paid' => 0, 'settlements_received' => 0];
         foreach ($rows as $r) {
             $key = match ($r->type) {

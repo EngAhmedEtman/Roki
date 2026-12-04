@@ -6,7 +6,7 @@ $groups = [
     'أراميكس' => ['courier.view' => 'عرض التحصيلات', 'courier.settle' => 'تسجيل تسوية', 'courier.reverse' => 'عكس تسوية'],
     'المالية' => ['accounts.view' => 'الحسابات والأرصدة', 'accounts.manage' => 'إدارة الحسابات', 'transactions.view' => 'الحركات', 'transactions.reverse' => 'عكس وتعديل', 'expenses.create' => 'مصروف', 'income.create' => 'إيراد آخر', 'transfers.create' => 'تحويل', 'partners.view' => 'عرض الشركاء', 'partners.manage' => 'إدارة الشركاء', 'employees.view' => 'الموظفون', 'employees.manage' => 'إدارة الموظفين', 'salaries.pay' => 'الرواتب والسلف'],
     'المخزون' => ['inventory.view' => 'عرض المخزون', 'inventory.view_costs' => 'تكلفة المخزون', 'inventory.manage' => 'المنتجات والقوالب', 'inventory.purchase' => 'المشتريات', 'inventory.transfer' => 'التحويل', 'inventory.adjust' => 'الجرد', 'suppliers.view' => 'الموردون', 'suppliers.pay' => 'دفع للمورد', 'custody.own' => 'عهدتي', 'custody.manage' => 'إدارة العهد', 'custody.approve' => 'اعتماد الجرد'],
-    'التقارير' => ['reports.daily' => 'اليومي', 'reports.profit' => 'الأرباح والخسائر', 'reports.partners' => 'تقارير الشركاء', 'reports.export' => 'تصدير', 'periods.lock' => 'قفل شهر', 'periods.unlock' => 'فتح شهر'],
+    'التقارير' => ['reports.view' => 'صفحة التقارير', 'reports.daily' => 'اليومي', 'reports.profit' => 'الأرباح والخسائر', 'reports.partners' => 'تقارير الشركاء', 'reports.export' => 'تصدير', 'periods.lock' => 'قفل شهر', 'periods.unlock' => 'فتح شهر'],
     'الموقع' => ['site.designs' => 'التصميمات', 'site.messages' => 'الرسائل', 'site.print_studio' => 'استوديو الطباعة', 'site.analytics' => 'التحليلات'],
     'الإدارة' => ['settings.manage' => 'الإعدادات', 'users.manage' => 'المستخدمون والأدوار', 'audit.view' => 'سجل النشاط'],
 ];

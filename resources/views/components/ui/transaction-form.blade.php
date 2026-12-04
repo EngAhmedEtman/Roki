@@ -41,7 +41,7 @@
     $needsPartner = in_array($type, ['partner_paid_expense', 'partner_contribution', 'partner_withdrawal', 'partner_settlement'], true);
     $needsEmployee = in_array($type, ['salary', 'employee_advance'], true);
     $isExpense = in_array($type, ['expense', 'partner_paid_expense'], true);
-    $hidden = ['courier_fee', 'transfer_fee', 'custody_shortage', 'custody_surplus', 'courier_surplus', 'salaries'];
+    $hidden = ['courier_fee', 'transfer_fee', 'custody_shortage', 'custody_surplus', 'courier_surplus', 'salaries', 'commissions'];
     $categories = in_array($type, ['expense', 'partner_paid_expense', 'other_income'], true)
         ? \App\Models\LedgerCategory::where('is_active', true)->where('kind', $type === 'other_income' ? 'income' : 'expense')
             ->where(fn ($q) => $q->whereNull('key')->orWhereNotIn('key', $hidden))->orderBy('id')->get()

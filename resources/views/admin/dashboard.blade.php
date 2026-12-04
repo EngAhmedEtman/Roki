@@ -28,6 +28,27 @@
         </div>
     @endisset
 
+    @isset($myCommission)
+        <x-ui.panel title="عمولتي" :description="$myCommission['label'].' · بتتصرف '.$myCommission['schedule']" icon="percent" tone="success" class="mb-4">
+            <div class="metrics" style="margin-bottom:0">
+                <x-ui.metric label="مستحقة ليك دلوقتي" :cents="$myCommission['due']" icon="wallet" tone="success" />
+                <x-ui.metric label="لسه ماجاش ميعادها" :cents="$myCommission['upcoming']" icon="clock" tone="warning" :hint="$myCommission['next_due_on'] ? 'أقرب ميعاد '.\Carbon\Carbon::parse($myCommission['next_due_on'])->format('d/m/Y') : null" />
+                <x-ui.metric label="عمولة الشهر ده" :cents="$myCommission['this_month']" icon="calendar" tone="info" />
+                <x-ui.metric label="اتصرفلك" :cents="$myCommission['paid']" icon="check-check" tone="neutral" :hint="$myCommission['pending'].' طلب لسه ماتسلمش'" />
+            </div>
+            @if($myCommission['orders']->isNotEmpty())
+                <details class="mt-3">
+                    <summary class="link text-sm">آخر الطلبات اللي عليها عمولة</summary>
+                    <div class="list-rows mt-2">
+                        @foreach($myCommission['orders'] as $o)
+                            <div><span>{{ $o->code }} · {{ $o->customer_name }}<span class="cell-sub">اتسلم {{ $o->delivered_on->format('d/m') }} · تستحق {{ \Carbon\Carbon::parse($o->commission_due_on)->format('d/m') }}</span></span><x-ui.money :cents="$o->commission_cents" /></div>
+                        @endforeach
+                    </div>
+                </details>
+            @endif
+        </x-ui.panel>
+    @endisset
+
     <div class="grid grid-sidebar">
         <div class="stack">
             @isset($monthly)

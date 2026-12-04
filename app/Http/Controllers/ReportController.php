@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Gate;
 
 class ReportController extends Controller
 {
-    public const ABILITIES = ['daily' => 'reports.daily', 'monthly' => 'reports.profit', 'partners' => 'reports.partners', 'courier' => 'courier.view', 'inventory' => 'inventory.view_costs', 'custody' => 'custody.manage', 'suppliers' => 'suppliers.view', 'salaries' => 'salaries.pay'];
+    public const ABILITIES = ['daily' => 'reports.daily', 'monthly' => 'reports.profit', 'forecast' => 'reports.profit', 'partners' => 'reports.partners', 'courier' => 'courier.view', 'inventory' => 'inventory.view_costs', 'custody' => 'custody.manage', 'suppliers' => 'suppliers.view', 'salaries' => 'salaries.pay'];
 
     private function data(Request $r, string $kind, ReportService $s): array
     {
@@ -19,8 +19,28 @@ class ReportController extends Controller
         $d = $r->validate(['date' => 'nullable|date_format:Y-m-d', 'month' => 'nullable|date_format:Y-m']);
 
         return match ($kind) {
-            'daily' => $s->daily($d['date'] ?? CairoDate::today()),'monthly' => $s->monthly($d['month'] ?? substr(CairoDate::today(), 0, 7)),default => $s->supplemental($kind, $d['month'] ?? substr(CairoDate::today(), 0, 7))
+            'daily' => $s->daily($d['date'] ?? CairoDate::today()),'monthly' => $s->monthly($d['month'] ?? substr(CairoDate::today(), 0, 7)),'forecast' => $s->forecast($d['month'] ?? substr(CairoDate::today(), 0, 7)),default => $s->supplemental($kind, $d['month'] ?? substr(CairoDate::today(), 0, 7))
         };
+    }
+
+    /** One place to pick a report; each report opens on its own page. */
+    public const CATALOG = [
+        'daily' => ['التقرير اليومي', 'الداخل والخارج من كل حساب في يوم، والطلبات الجديدة والمسلمة.', 'calendar-days', 'info'],
+        'monthly' => ['الأرباح والخسائر', 'مبيعات الشهر وتكلفتها والمصروفات وصافي الربح ونصيب الشركاء.', 'chart-column', 'success'],
+        'forecast' => ['الربح المتوقع', 'لو كل الطلبات المفتوحة اتسلمت واتحصلت، هتكسب كام بعد المصروفات.', 'telescope', 'violet'],
+        'partners' => ['تقرير الشركاء', 'مساهمات ومسحوبات كل شريك والتسوية بينكم.', 'chart-pie', 'primary'],
+        'courier' => ['تقرير أراميكس', 'الفلوس اللي مع أراميكس وأعمارها والتسويات والعمولات.', 'truck', 'warning'],
+        'inventory' => ['تقرير المخزون', 'الكميات وقيمتها بسعر التكلفة الحالي والاستهلاك.', 'warehouse', 'neutral'],
+        'custody' => ['تقرير العهد', 'عهدة كل موظف من فلوس وبضاعة والجرد.', 'briefcase', 'neutral'],
+        'suppliers' => ['تقرير الموردين', 'المشتريات والمدفوع والمتبقي لكل مورد.', 'store', 'neutral'],
+        'salaries' => ['تقرير الرواتب', 'الرواتب والسلف والعمولات لكل موظف.', 'id-card', 'neutral'],
+    ];
+
+    public function index(Request $r)
+    {
+        $reports = collect(self::CATALOG)->filter(fn ($item, $kind) => $r->user()->can(self::ABILITIES[$kind]));
+
+        return view('admin.reports.index', compact('reports'));
     }
 
     public function show(Request $r, ReportService $s)

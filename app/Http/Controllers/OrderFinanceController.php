@@ -22,9 +22,7 @@ class OrderFinanceController extends Controller
 {
     private function accountScope(Request $r, int $id): void
     {
-        if ($r->user()->restrictToOwnCustody()) {
-            abort_unless(Account::findOrFail($id)->employee_id === $r->user()->employee?->id, 403);
-        }
+        abort_unless($r->user()->canReceiveInto(Account::findOrFail($id)), 403);
     }
 
     public function payment(Request $r, CustomerOrder $order, OrderFinanceService $s)
@@ -115,20 +113,20 @@ class OrderFinanceController extends Controller
         $d = $r->validate(['q' => 'nullable|string|max:100']);
         $q = Customer::query();
         if ($r->user()->restrictToOwnCustody()) {
-            $q->whereHas('orders', fn ($q) => $q->where('delivery_employee_id', $r->user()->employee?->id ?? 0));
+            $q->whereHas('orders', fn ($q) => $q->forEmployee($r->user()->employee?->id));
         }
         if ($term = $d['q'] ?? null) {
             $q->where(fn ($q) => $q->where('phone', 'like', '%'.Customer::normalizePhone($term).'%')->orWhere('name', 'like', "%$term%"));
         }
 
-        return view('admin.orders.customers', ['customers' => $q->withCount(['orders' => fn ($o) => $o->when($r->user()->restrictToOwnCustody(), fn ($o) => $o->where('delivery_employee_id', $r->user()->employee?->id ?? 0))])->withSum(['orders' => fn ($o) => $o->when($r->user()->restrictToOwnCustody(), fn ($o) => $o->where('delivery_employee_id', $r->user()->employee?->id ?? 0))], 'total_cents')->latest('id')->paginate(30)]);
+        return view('admin.orders.customers', ['customers' => $q->withCount(['orders' => fn ($o) => $o->when($r->user()->restrictToOwnCustody(), fn ($o) => $o->forEmployee($r->user()->employee?->id))])->withSum(['orders' => fn ($o) => $o->when($r->user()->restrictToOwnCustody(), fn ($o) => $o->forEmployee($r->user()->employee?->id))], 'total_cents')->latest('id')->paginate(30)]);
     }
 
     public function customer(Request $r, Customer $customer)
     {
         $q = $customer->orders();
         if ($r->user()->restrictToOwnCustody()) {
-            $q->where('delivery_employee_id', $r->user()->employee?->id ?? 0);
+            $q->forEmployee($r->user()->employee?->id);
             abort_unless((clone $q)->exists(), 403);
         }
 
@@ -140,7 +138,7 @@ class OrderFinanceController extends Controller
         $d = $r->validate(['phone' => 'required|string|max:30']);
         $q = Customer::where('phone', Customer::normalizePhone($d['phone']));
         if ($r->user()->restrictToOwnCustody()) {
-            $q->whereHas('orders', fn ($q) => $q->where('delivery_employee_id', $r->user()->employee?->id ?? 0));
+            $q->whereHas('orders', fn ($q) => $q->forEmployee($r->user()->employee?->id));
         }
         $c = $q->first();
 
