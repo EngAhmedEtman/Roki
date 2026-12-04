@@ -1,1 +1,1 @@
-<section {{ $attributes->class(['ui-card']) }}>{{ $slot }}</section>
+<section {{ $attributes->class('panel') }}><div class="panel__body">{{ $slot }}</div></section>

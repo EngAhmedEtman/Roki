@@ -161,9 +161,10 @@ class SystemManagementTest extends TestCase
     {
         $this->seed(FinanceScenarioSeeder::class);
         $report = app(ReportService::class)->monthly('2026-12');
-        $this->assertSame(154000, $report['summary']['مجمل الربح']);
-        $this->assertSame(106000, $report['summary']['صافي الربح']);
-        $this->assertSame(106000, array_sum(array_column($report['sections']['نصيب الشركاء'], 'نصيب الربح')));
+        // 10 pieces at the current cost (latest purchase 7.00) instead of the old 6.00 average.
+        $this->assertSame(153000, $report['summary']['مجمل الربح']);
+        $this->assertSame(105000, $report['summary']['صافي الربح']);
+        $this->assertSame(105000, array_sum(array_column($report['sections']['نصيب الشركاء'], 'نصيب الربح')));
         $account = Account::where('identifier', 'finance-scenario')->firstOrFail();
         $this->assertSame(1032000, app(BalanceService::class)->accountBalance($account, '2026-12-31'));
         $this->assertSame([], app(LedgerVerifier::class)->errors());
@@ -177,7 +178,7 @@ class SystemManagementTest extends TestCase
         app(OrderFinanceService::class)->markDelivered($order, '2026-12-02');
         $settlement = app(CourierSettlementService::class)->settle([$order->id], 9900, $this->cash->id, '2026-12-03', $this->key());
         $fee = LedgerTransaction::where('group_id', $settlement->group_id)->where('type', 'expense')->firstOrFail();
-        $this->actingAs(User::factory()->create(['is_active' => true, 'role_id' => Role::where('key', 'accountant')->value('id')]))->post('/admin/transactions/'.$fee->id.'/reverse', ['reason' => 'تجاوز'])->assertUnprocessable();
+        $this->actingAs(User::factory()->create(['is_active' => true, 'role_id' => Role::where('key', 'accountant')->value('id')]))->post('/admin/transactions/'.$fee->id.'/reverse', ['reason' => 'تجاوز'])->assertSessionHasErrors('reason');
         $this->assertNull($settlement->fresh()->reversed_at);
     }
 
@@ -314,7 +315,7 @@ class SystemManagementTest extends TestCase
         $this->assertSame('paid', $o->fresh()->payment_status);
     }
 
-    public function test_weighted_average_purchase_debt_order_deltas_and_return(): void
+    public function test_latest_purchase_price_is_current_cost_debt_order_deltas_and_return(): void
     {
         $p = Product::create(['name' => 'شيكولاتة']);
         $supplier = Supplier::create(['name' => 'مورد']);
@@ -323,7 +324,8 @@ class SystemManagementTest extends TestCase
         foreach ([500, 700] as $cost) {
             $purchase->purchase($supplier->id, [['product_id' => $p->id, 'stock_location_id' => $location, 'quantity' => 100, 'unit_cost_cents' => $cost]], '2026-12-01', $this->key(), 10000, $this->cash->id);
         }
-        $this->assertSame(600, $p->fresh()->avg_cost_cents);
+        // No averaging: the latest purchase price is the product's current cost.
+        $this->assertSame(700, $p->fresh()->cost_cents);
         $this->assertSame(100000, $purchase->supplierBalance($supplier->id));
         $o = $this->order();
         $item = $o->items()->create(['kind' => 'product', 'title' => 'شيكولاتة', 'product_id' => $p->id, 'quantity' => 10, 'unit_price_cents' => 1000, 'total_cents' => 10000]);

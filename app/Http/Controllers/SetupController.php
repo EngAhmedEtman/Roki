@@ -27,7 +27,10 @@ class SetupController extends Controller
         DB::transaction(function () use ($d) {
             if (Setting::where('key', 'system_initialized')->exists()) {
                 return;
-            }abort_if(Partner::exists(), 422, 'الشركاء مسجلون. أكمل الأرصدة من شاشة الخزنة.');
+            }
+            if (Partner::exists()) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['partners' => 'الشركاء مسجلين بالفعل. كمّل الأرصدة من شاشة الخزنة.']);
+            }
             $ledger = app(LedgerService::class);
             $rows = [];
             foreach ($d['partners'] as $p) {

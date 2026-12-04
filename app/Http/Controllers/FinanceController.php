@@ -28,6 +28,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class FinanceController extends Controller
 {
@@ -73,7 +74,7 @@ class FinanceController extends Controller
         $data = $r->validate(['name' => 'required|string|max:200', 'type' => ['required', Rule::in(array_keys(Account::TYPES))], 'identifier' => 'nullable|string|max:100', 'partner_id' => 'nullable|exists:partners,id', 'employee_id' => 'required_if:type,custody|nullable|exists:employees,id', 'allow_negative' => 'boolean', 'is_active' => 'required|boolean']);
         DB::transaction(function () use ($account, $data) {
             if ($account && LedgerTransaction::where(fn ($q) => $q->where('from_account_id', $account->id)->orWhere('to_account_id', $account->id))->exists() && ($account->type !== $data['type'] || $account->employee_id != ($data['employee_id'] ?? null))) {
-                abort(422, 'لا يمكن تغيير نوع أو صاحب حساب له حركات.');
+                throw ValidationException::withMessages(['type' => 'لا يمكن تغيير نوع أو صاحب حساب له حركات.']);
             }
             if ($data['type'] !== 'custody') {
                 $data['employee_id'] = null;
@@ -89,26 +90,72 @@ class FinanceController extends Controller
 
     public function transactions(Request $r)
     {
-        $filters = $r->validate(['type' => 'nullable|string|max:30', 'account_id' => 'nullable|integer', 'ledger_category_id' => 'nullable|integer', 'partner_id' => 'nullable|integer', 'employee_id' => 'nullable|integer', 'customer_order_id' => 'nullable|integer', 'created_by' => 'nullable|integer', 'from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d|after_or_equal:from']);
-        $query = LedgerTransaction::with(['fromAccount', 'toAccount', 'category', 'creator']);
-        foreach ($filters as $key => $value) {
-            if (! $value) {
-                continue;
-            }match ($key) {
-                'account_id' => $query->where(fn ($q) => $q->where('from_account_id', $value)->orWhere('to_account_id', $value)),'from' => $query->whereDate('occurred_on', '>=', $value),'to' => $query->whereDate('occurred_on', '<=', $value),default => $query->where($key, $value)
-            };
-        }
+        $filters = $r->validate(['type' => ['nullable', Rule::in([...array_keys(LedgerService::SHAPES), 'reversal'])], 'account_id' => 'nullable|integer', 'ledger_category_id' => 'nullable|integer', 'partner_id' => 'nullable|integer', 'employee_id' => 'nullable|integer', 'customer_order_id' => 'nullable|integer', 'created_by' => 'nullable|integer', 'from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d|after_or_equal:from']);
+        $query = LedgerTransaction::with(['fromAccount', 'toAccount', 'category', 'creator', 'partner', 'employee', 'supplier']);
+        $this->applyFilters($query, $filters);
 
-        return view('admin.finance.transactions', ['rows' => $query->latest('occurred_on')->latest('id')->paginate(30)->withQueryString()]);
+        return view('admin.finance.transactions', [
+            'rows' => $query->latest('occurred_on')->latest('id')->paginate(30)->withQueryString(),
+            'accounts' => Account::orderBy('sort_order')->orderBy('name')->pluck('name', 'id'),
+            'categories' => LedgerCategory::orderBy('kind')->orderBy('id')->get()->mapWithKeys(fn ($c) => [$c->id => ($c->kind === 'income' ? 'إيراد: ' : 'مصروف: ').$c->name]),
+            'partners' => Partner::pluck('name', 'id'),
+            'employees' => Employee::pluck('name', 'id'),
+            'users' => \App\Models\User::whereNotNull('role_id')->pluck('name', 'id'),
+        ]);
     }
 
+    /** Expenses, other income and transfers: a filtered list with the entry form in a modal. */
     public function entry(Request $r)
     {
         $mode = match ($r->route()->getName()) {
             'admin.expenses' => 'expense','admin.income' => 'other_income',default => 'transfer'
         };
+        $types = match ($mode) {
+            'expense' => ['expense', 'partner_paid_expense'],'other_income' => ['other_income'],default => ['transfer']
+        };
+        $filters = $r->validate(['from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d|after_or_equal:from', 'account_id' => 'nullable|integer', 'ledger_category_id' => 'nullable|integer', 'platform' => 'nullable|string|max:30', 'partner_id' => 'nullable|integer', 'q' => 'nullable|string|max:100']);
+        $filters['from'] ??= substr(CairoDate::today(), 0, 8).'01';
+        $filters['to'] ??= CairoDate::today();
+        $base = LedgerTransaction::whereIn('type', $types)->whereNull('reversal_of_id');
+        $this->applyFilters($base, $filters);
+        if (! empty($filters['q'])) {
+            $base->where('notes', 'like', '%'.$filters['q'].'%');
+        }
+        $effective = (clone $base)->whereNull('reversed_at');
+        $summary = [
+            'total' => (int) (clone $effective)->sum('amount_cents'),
+            'count' => (clone $effective)->count(),
+            'partner' => $mode === 'expense' ? (int) (clone $effective)->where('type', 'partner_paid_expense')->sum('amount_cents') : 0,
+            'byCategory' => $mode === 'transfer' ? collect() : (clone $effective)->selectRaw('ledger_category_id, SUM(amount_cents) as total')->groupBy('ledger_category_id')->orderByDesc('total')->pluck('total', 'ledger_category_id'),
+            'fees' => 0,
+        ];
+        if ($mode === 'transfer') {
+            $summary['fees'] = (int) LedgerTransaction::effective()->where('type', 'expense')->where('ledger_category_id', LedgerCategory::where('key', 'transfer_fee')->value('id'))->whereBetween('occurred_on', [$filters['from'], $filters['to']])->sum('amount_cents');
+        }
 
-        return view('admin.finance.entry', compact('mode'));
+        return view('admin.finance.entry', [
+            'mode' => $mode,
+            'rows' => $base->with(['fromAccount', 'toAccount', 'category', 'creator', 'partner'])->latest('occurred_on')->latest('id')->paginate(25)->withQueryString(),
+            'summary' => $summary,
+            'filters' => $filters,
+            'categories' => LedgerCategory::where('kind', $mode === 'other_income' ? 'income' : 'expense')->orderBy('id')->pluck('name', 'id'),
+            'accounts' => Account::where('type', '!=', 'courier')->orderBy('sort_order')->orderBy('name')->pluck('name', 'id'),
+        ]);
+    }
+
+    private function applyFilters($query, array $filters): void
+    {
+        foreach ($filters as $key => $value) {
+            if ($value === null || $value === '' || $key === 'q') {
+                continue;
+            }
+            match ($key) {
+                'account_id' => $query->where(fn ($q) => $q->where('from_account_id', $value)->orWhere('to_account_id', $value)),
+                'from' => $query->whereDate('occurred_on', '>=', $value),
+                'to' => $query->whereDate('occurred_on', '<=', $value),
+                default => $query->where($key, $value),
+            };
+        }
     }
 
     public function record(FinanceRequest $r, LedgerService $ledger)
@@ -148,13 +195,15 @@ class FinanceController extends Controller
             }throw $e;
         }
 
-        return back()->with('success', 'تم تسجيل العملية.');
+        return back()->with('success', 'تم تسجيل العملية.')->with('reopen_modal', $r->boolean('add_another') ? $r->input('_modal') : null);
     }
 
     public function reverse(Request $r, LedgerTransaction $transaction, LedgerService $ledger)
     {
         $d = $r->validate(['reason' => 'required|string|max:3000']);
-        abort_if($this->protectedGroup($transaction), 422, 'اعكس العملية من شاشتها الأصلية.');
+        if ($this->protectedGroup($transaction)) {
+            throw ValidationException::withMessages(['reason' => 'العملية دي مرتبطة بطلب أو تسوية أراميكس أو جرد — اعكسها من شاشتها الأصلية.']);
+        }
         $ledger->reverse($transaction, $d['reason']);
 
         return back()->with('success', 'تم عكس المجموعة.');
@@ -163,7 +212,9 @@ class FinanceController extends Controller
     public function replace(Request $r, LedgerTransaction $transaction, LedgerService $ledger)
     {
         $d = $r->validate(['reason' => 'required|string|max:3000', 'amount' => 'required|string', 'occurred_on' => 'required|date_format:Y-m-d', 'idempotency_key' => 'required|uuid']);
-        abort_if($this->protectedGroup($transaction) || $transaction->reversal_of_id, 422, 'صحح العملية من شاشتها الأصلية.');
+        if ($this->protectedGroup($transaction) || $transaction->reversal_of_id) {
+            throw ValidationException::withMessages(['reason' => 'العملية دي مرتبطة بطلب أو تسوية أو جرد — صححها من شاشتها الأصلية.']);
+        }
         if (LedgerTransaction::where('idempotency_key', $d['idempotency_key'])->exists()) {
             return back()->with('success', 'سبق حفظ التصحيح.');
         }
@@ -187,15 +238,20 @@ class FinanceController extends Controller
 
     public function settings(Request $r)
     {
-        $d = $r->validate(['card_print_cost' => 'required|string', 'default_print_supplier_id' => 'nullable|exists:suppliers,id', 'default_courier_account_id' => 'nullable|exists:accounts,id', 'courier_aging_warn_days' => 'required|integer|min:1|max:365']);
+        $d = $r->validate(['card_print_cost' => 'required|string', 'sticker_print_cost' => 'nullable|string', 'default_print_supplier_id' => 'nullable|exists:suppliers,id', 'default_courier_account_id' => 'nullable|exists:accounts,id', 'courier_aging_warn_days' => 'required|integer|min:1|max:365']);
         if (! empty($d['default_print_supplier_id'])) {
-            abort_unless(Supplier::findOrFail($d['default_print_supplier_id'])->type === 'print', 422);
+            if (Supplier::findOrFail($d['default_print_supplier_id'])->type !== 'print') {
+                throw ValidationException::withMessages(['default_print_supplier_id' => 'اختار مورد من نوع مطبعة.']);
+            }
         }
         if (! empty($d['default_courier_account_id'])) {
-            abort_unless(Account::findOrFail($d['default_courier_account_id'])->type === 'courier', 422);
+            if (Account::findOrFail($d['default_courier_account_id'])->type !== 'courier') {
+                throw ValidationException::withMessages(['default_courier_account_id' => 'اختار حساب شركة شحن.']);
+            }
         }
-        $d['card_print_cost_cents'] = Money::parse($d['card_print_cost']);
-        unset($d['card_print_cost']);
+        $d['card_print_cost_cents'] = Money::parse(Money::normalize($d['card_print_cost']));
+        $d['sticker_print_cost_cents'] = Money::parse(Money::normalize((string) ($d['sticker_print_cost'] ?? '')) ?: '0');
+        unset($d['card_print_cost'], $d['sticker_print_cost']);
         DB::transaction(function () use ($d) {
             foreach ($d as $key => $value) {
                 Setting::updateOrCreate(['key' => $key], ['value' => $value ?? '']);
@@ -220,21 +276,28 @@ class FinanceController extends Controller
 
     public function partners(BalanceService $b)
     {
-        return view('admin.finance.partners', ['partners' => Partner::all(), 'balances' => $b, 'settlement' => $b->settlement()]);
+        return view('admin.finance.partners', [
+            'partners' => Partner::orderBy('id')->get(),
+            'balances' => $b,
+            'settlement' => $b->settlement(),
+            'rows' => LedgerTransaction::with(['fromAccount', 'toAccount', 'category', 'creator', 'partner'])->whereIn('type', ['partner_contribution', 'partner_withdrawal', 'partner_settlement', 'partner_paid_expense'])->whereNull('reversal_of_id')->latest('occurred_on')->latest('id')->paginate(20),
+        ]);
     }
 
     public function savePartners(Request $r)
     {
         $data = $r->validate(['partners' => 'required|array|size:2', 'partners.*.id' => 'nullable|exists:partners,id', 'partners.*.name' => 'required|string|max:200', 'partners.*.share_bp' => 'required|integer|min:1|max:9999']);
         if (collect($data['partners'])->sum('share_bp') !== 10000) {
-            abort(422, 'مجموع النسب يجب أن يساوي 10000.');
+            throw ValidationException::withMessages(['partners' => 'مجموع النسبتين لازم يساوي 100%.']);
         }
         DB::transaction(function () use ($data) {
             foreach ($data['partners'] as $row) {
                 $p = Partner::updateOrCreate(['id' => $row['id'] ?? null], collect($row)->except('id')->all() + ['is_active' => true]);
                 ActivityLogger::log('partner.saved', $p);
             }
-            abort_unless(Partner::where('is_active', true)->count() === 2 && (int) Partner::where('is_active', true)->sum('share_bp') === 10000, 422, 'يجب أن يكون هناك شريكان نشطان ومجموع النسب 10000.');
+            if (Partner::where('is_active', true)->count() !== 2 || (int) Partner::where('is_active', true)->sum('share_bp') !== 10000) {
+                throw ValidationException::withMessages(['partners' => 'لازم يكون في شريكين نشطين ومجموع النسبتين 100%.']);
+            }
         });
 
         return back()->with('success', 'تم حفظ الشركاء.');
@@ -242,7 +305,14 @@ class FinanceController extends Controller
 
     public function employees(BalanceService $balances)
     {
-        return view('admin.finance.employees', ['employees' => Employee::with('account')->get(), 'balances' => $balances]);
+        $employees = Employee::with('account')->orderByDesc('is_active')->orderBy('name')->get();
+
+        return view('admin.finance.employees', [
+            'employees' => $employees,
+            'balances' => $balances,
+            'accountBalances' => $balances->allBalances(),
+            'rows' => LedgerTransaction::with(['fromAccount', 'toAccount', 'category', 'creator', 'employee'])->whereIn('type', ['salary', 'employee_advance', 'advance_deduction'])->whereNull('reversal_of_id')->latest('occurred_on')->latest('id')->paginate(20),
+        ]);
     }
 
     public function saveEmployee(Request $r, ?Employee $employee = null)

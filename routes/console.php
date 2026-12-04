@@ -16,8 +16,8 @@ Artisan::command('roki:setup', function () {
 })->purpose('إعداد النظام دون تغيير الأرصدة');
 Artisan::command('roki:rebuild-costs', function () {
     app(InventoryService::class)->rebuildCosts();
-    $this->info('تمت إعادة حساب متوسط التكلفة.');
-})->purpose('مراجعة متوسط تكلفة المخزون');
+    $this->info('تم ضبط سعر تكلفة كل منتج على آخر سعر شراء.');
+})->purpose('ضبط سعر التكلفة على آخر سعر شراء');
 Artisan::command('roki:verify-ledger', function () {
     $errors = app(LedgerVerifier::class)->errors();
     foreach ($errors as $error) {

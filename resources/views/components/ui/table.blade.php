@@ -1,1 +1,2 @@
-<div class="ui-table"> <table {{ $attributes }}>{{ $slot }}</table></div>
+@props(['stack' => true])
+<div class="table-wrap"><table {{ $attributes->class(['data-table', 'stack-mobile' => $stack]) }}>{{ $slot }}</table></div>

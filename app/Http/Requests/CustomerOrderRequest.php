@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Models\CustomerOrder;
+use App\Models\CustomerOrderItem;
 use App\Support\Money;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Arr;
@@ -39,8 +40,14 @@ class CustomerOrderRequest extends FormRequest
         foreach ($items as &$item) {
             if (isset($item['unit_price'])) {
                 $item['unit_price'] = Money::normalize((string) $item['unit_price']);
-            } if (isset($item['quantity'])) {
+            }
+            if (isset($item['quantity'])) {
                 $item['quantity'] = Money::normalize((string) $item['quantity']);
+            }
+            if (! $this->user()?->can('orders.view_costs')) {
+                unset($item['unit_cost']);
+            } elseif (isset($item['unit_cost'])) {
+                $item['unit_cost'] = trim((string) $item['unit_cost']) === '' ? null : Money::normalize((string) $item['unit_cost']);
             }
         }
         $values['items'] = $items;
@@ -67,7 +74,8 @@ class CustomerOrderRequest extends FormRequest
             'items.*.product_id' => 'nullable|exists:products,id',
             'version' => $this->route('order') ? 'required|integer|min:1' : 'nullable|integer',
             'items' => 'required|array|min:1|max:30', 'items.*.id' => ['nullable', 'integer', 'distinct'],
-            'items.*.kind' => ['nullable', Rule::in(['design', 'product'])],
+            'items.*.kind' => ['nullable', Rule::in(array_keys(CustomerOrderItem::KINDS))],
+            'items.*.unit_cost' => ['nullable', 'regex:/^\d{1,8}(\.\d{1,2})?$/D'],
             'items.*.design_id' => ['nullable', 'integer', Rule::exists('designs', 'id')],
             'items.*.title' => 'required_if:items.*.kind,product|nullable|string|max:255', 'items.*.quantity' => 'required|integer|min:1|max:1000000',
             'items.*.unit_price' => $money, 'items.*.notes' => 'nullable|string|max:5000',

@@ -10,7 +10,6 @@ use App\Services\ActivityLogger;
 use App\Services\Finance\PeriodLockService;
 use App\Services\Orders\OrderFinanceService;
 use App\Support\CairoDate;
-use App\Support\Money;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -35,12 +34,19 @@ class InventoryService
         if (((! $p->is_active || ! $l->is_active) && $type !== 'order_return') || ! $quantity) {
             $this->fail('الصنف أو المخزن موقوف، أو الكمية صفر.');
         }
+        // On-demand products may be used before they are bought; a negative balance means "still to buy".
         $available = $this->quantity($p, $location);
-        if ($available + $quantity < 0) {
+        if ($p->track_stock && $available + $quantity < 0) {
             $this->fail('المتاح من «'.$p->name.'» في '.$l->name.': '.$available);
         }
 
-        return StockMovement::create($extra + ['group_id' => (string) Str::uuid(), 'product_id' => $product, 'stock_location_id' => $location, 'quantity' => $quantity, 'type' => $type, 'unit_cost_cents' => $cost ?? $p->avg_cost_cents, 'occurred_on' => $date, 'created_by' => auth()->id()]);
+        return StockMovement::create($extra + ['group_id' => (string) Str::uuid(), 'product_id' => $product, 'stock_location_id' => $location, 'quantity' => $quantity, 'type' => $type, 'unit_cost_cents' => $cost ?? $p->cost_cents, 'occurred_on' => $date, 'created_by' => auth()->id()]);
+    }
+
+    /** The default warehouse holds on-demand products so their purchases and order use meet in one place. */
+    public function defaultLocation(): int
+    {
+        return (int) StockLocation::where('is_default', true)->value('id');
     }
 
     public function transfer(int $from, int $to, array $items, string $date, string $reason, ?string $key = null): void
@@ -98,29 +104,29 @@ class InventoryService
                 $this->fail('الطلب ملغي.');
             }
             $date ??= CairoDate::today();
-            $location = $order->stock_location_id ?? StockLocation::where('is_default', true)->value('id');
+            $location = (int) ($order->stock_location_id ?? $this->defaultLocation());
             $desired = [];
             $costs = [];
-            foreach ($order->items()->whereNotNull('product_id')->get()->concat($order->supplies()->get()) as $row) {
+            // The cost is fixed on the line the first time it is used: later price changes affect future orders only.
+            foreach ($order->items()->where('kind', 'product')->whereNotNull('product_id')->get()->concat($order->supplies()->get()) as $row) {
                 $p = Product::lockForUpdate()->findOrFail($row->product_id);
-                if (! $p->track_stock) {
-                    continue;
-                }
-                $cost = (int) ($row->unit_cost_cents ?? $p->avg_cost_cents);
+                $cost = (int) ($row->unit_cost_cents ?? $p->cost_cents);
                 $row->update(['unit_cost_cents' => $cost]);
-                $key = $p->id.':'.$cost;
+                $where = $p->track_stock ? $location : $this->defaultLocation();
+                $key = $p->id.':'.$where.':'.$cost;
                 $desired[$key] = ($desired[$key] ?? 0) + $row->quantity;
-                $costs[$key] = ['product' => $p->id, 'cost' => $cost];
+                $costs[$key] = ['product' => $p->id, 'location' => $where, 'cost' => $cost];
             }
-            $used = StockMovement::where('customer_order_id', $order->id)->selectRaw('product_id, unit_cost_cents, -SUM(quantity) AS used')->groupBy('product_id', 'unit_cost_cents')->get()->keyBy(fn ($r) => $r->product_id.':'.$r->unit_cost_cents);
+            $used = StockMovement::where('customer_order_id', $order->id)->selectRaw('product_id, stock_location_id, unit_cost_cents, -SUM(quantity) AS used')->groupBy('product_id', 'stock_location_id', 'unit_cost_cents')->get()->keyBy(fn ($r) => $r->product_id.':'.$r->stock_location_id.':'.$r->unit_cost_cents);
             $group = (string) Str::uuid();
             foreach (array_unique(array_merge(array_keys($desired), $used->keys()->all())) as $key) {
                 $before = (int) ($used[$key]->used ?? 0);
                 $delta = ($desired[$key] ?? 0) - $before;
                 if ($delta) {
                     $product = $costs[$key]['product'] ?? $used[$key]->product_id;
+                    $where = $costs[$key]['location'] ?? $used[$key]->stock_location_id;
                     $cost = $costs[$key]['cost'] ?? $used[$key]->unit_cost_cents;
-                    $this->move((int) $product, (int) $location, -$delta, $delta > 0 ? 'order_out' : 'order_return', $date, (int) $cost, ['group_id' => $group, 'customer_order_id' => $order->id]);
+                    $this->move((int) $product, (int) $where, -$delta, $delta > 0 ? 'order_out' : 'order_return', $date, (int) $cost, ['group_id' => $group, 'customer_order_id' => $order->id]);
                 }
             }
             $order->update(['stock_location_id' => $location, 'stock_deducted_at' => $order->stock_deducted_at ?? now()]);
@@ -140,19 +146,15 @@ class InventoryService
         });
     }
 
+    /** Resets each product's cost to its latest purchase price. Products never purchased keep their manual price. */
     public function rebuildCosts(): void
     {
         DB::transaction(function () {
             foreach (Product::lockForUpdate()->get() as $p) {
-                $qty = 0;
-                $avg = 0;
-                foreach ($p->movements()->orderBy('id')->get() as $m) {
-                    if ($m->type === 'purchase' || ($m->quantity > 0 && $qty === 0 && $m->type === 'adjustment')) {
-                        $avg = Money::divide($qty * $avg + $m->quantity * $m->unit_cost_cents, $qty + $m->quantity);
-                    }
-                    $qty += $m->quantity;
+                $last = $p->movements()->where('type', 'purchase')->latest('id')->value('unit_cost_cents');
+                if ($last !== null) {
+                    $p->update(['cost_cents' => (int) $last]);
                 }
-                $p->update(['avg_cost_cents' => $avg]);
             }
         });
     }

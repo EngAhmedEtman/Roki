@@ -1,4 +1,22 @@
-@php($sections = config('navigation', []))
-@foreach($sections as $section => $items)
-@if(collect($items)->contains(fn($item) => auth()->user()->can($item[1]) && Route::has($item[0])))<h2>{{ $section }}</h2>@endif
-@foreach($items as [$route,$ability,$label,$icon])@if(Route::has($route))@can($ability)<a href="{{ route($route) }}" @if(request()->routeIs($route))aria-current="page"@endif><i data-lucide="{{ $icon }}" class="w-5 h-5" aria-hidden="true"></i>{{ $label }}</a>@endcan @endif @endforeach @endforeach
+@php
+    $user = auth()->user();
+    $unreadMessages = $user->can('site.messages') ? \App\Models\ContactMessage::where('is_read', false)->count() : 0;
+@endphp
+@foreach(config('navigation', []) as $section => $items)
+    @php
+        $visible = collect($items)->filter(fn ($item) => Route::has($item[0]) && $user->can($item[1]));
+    @endphp
+    @if($visible->isNotEmpty())
+        <div class="app-nav__group">
+            @if($section !== '')<p class="app-nav__heading">{{ $section }}</p>@endif
+            @foreach($visible as [$route, $ability, $label, $icon, $pattern])
+                @php $active = request()->routeIs(...explode('|', $pattern)); @endphp
+                <a href="{{ route($route) }}" class="app-nav__link" @if($active) aria-current="page" @endif>
+                    <i data-lucide="{{ $icon }}" aria-hidden="true"></i>
+                    <span>{{ $label }}</span>
+                    @if($route === 'admin.messages.index' && $unreadMessages)<span class="app-nav__count" aria-label="{{ $unreadMessages }} رسالة غير مقروءة">{{ $unreadMessages }}</span>@endif
+                </a>
+            @endforeach
+        </div>
+    @endif
+@endforeach

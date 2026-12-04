@@ -1,1 +1,2 @@
-@props(['name', 'value' => '0', 'label' => 'المبلغ', 'required' => true])<label>{{ $label }}<input {{ $attributes }} name="{{ $name }}" value="{{ old($name, $value) }}" inputmode="decimal" data-money @required($required) dir="ltr"></label>
+@props(['name', 'value' => '', 'label' => 'المبلغ', 'required' => true, 'hint' => null, 'span' => false])
+<x-ui.input :name="$name" :label="$label" :value="$value" :required="$required" :hint="$hint" :span="$span" addon="ج.م" inputmode="decimal" data-money dir="ltr" autocomplete="off" placeholder="0" {{ $attributes }} />

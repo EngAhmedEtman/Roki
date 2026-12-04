@@ -68,7 +68,7 @@ class ReportService
         $ids = (clone $q)->select('id');
         $s = (clone $q)->selectRaw('COUNT(*) AS count, COALESCE(SUM(subtotal_cents),0) AS sales, COALESCE(SUM(discount_cents),0) AS discounts, COALESCE(SUM(shipping_cents),0) AS shipping, COALESCE(SUM(total_cents),0) AS revenue')->first()->getAttributes();
         $s = array_map('intval', $s);
-        $s['products'] = (int) CustomerOrderItem::whereIn('customer_order_id', clone $ids)->selectRaw('COALESCE(SUM(quantity * unit_cost_cents),0) AS cost')->value('cost');
+        $s['products'] = (int) CustomerOrderItem::where('kind', 'product')->whereIn('customer_order_id', clone $ids)->selectRaw('COALESCE(SUM(quantity * unit_cost_cents),0) AS cost')->value('cost');
         $s['supplies'] = (int) OrderSupply::whereIn('customer_order_id', clone $ids)->selectRaw('COALESCE(SUM(quantity * unit_cost_cents),0) AS cost')->value('cost');
         $s['printing'] = (int) SupplierBill::where('type', 'print')->whereIn('customer_order_id', clone $ids)->sum('amount_cents');
         $s['direct'] = (int) LedgerTransaction::effective()->whereIn('type', ['expense', 'partner_paid_expense'])->whereIn('customer_order_id', clone $ids)->sum('amount_cents');
@@ -123,7 +123,7 @@ class ReportService
 
             return ['المنصة' => $platform, 'المبلغ' => $spend, 'الطلبات' => $count, 'تكلفة الطلب' => $count ? Money::divide($spend, $count) : 0, 'العائد لكل جنيه' => Money::number($spend ? Money::divide($sales * 100, $spend) : 0)];
         })->values()->all();
-        $tops = CustomerOrderItem::join('customer_orders', 'customer_orders.id', '=', 'customer_order_items.customer_order_id')->whereBetween('customer_orders.delivered_on', [$from, $to])->whereNull('customer_orders.cancelled_at')->selectRaw('customer_order_items.title, customer_order_items.kind, SUM(customer_order_items.quantity) AS quantity, SUM(customer_order_items.total_cents) AS revenue')->groupBy('customer_order_items.title', 'customer_order_items.kind')->orderByDesc('quantity')->limit(20)->get()->map(fn ($r) => ['الصنف' => $r->title, 'النوع' => $r->kind === 'design' ? 'تصميم' : 'منتج', 'الكمية' => (int) $r->quantity, 'المبيعات' => (int) $r->revenue])->all();
+        $tops = CustomerOrderItem::join('customer_orders', 'customer_orders.id', '=', 'customer_order_items.customer_order_id')->whereBetween('customer_orders.delivered_on', [$from, $to])->whereNull('customer_orders.cancelled_at')->selectRaw('customer_order_items.title, customer_order_items.kind, SUM(customer_order_items.quantity) AS quantity, SUM(customer_order_items.total_cents) AS revenue')->groupBy('customer_order_items.title', 'customer_order_items.kind')->orderByDesc('quantity')->limit(20)->get()->map(fn ($r) => ['الصنف' => $r->title, 'النوع' => CustomerOrderItem::KINDS[$r->kind] ?? 'منتج', 'الكمية' => (int) $r->quantity, 'المبيعات' => (int) $r->revenue])->all();
         $cash = $this->cashRange($from, $to);
         $daily = CustomerOrder::withTrashed()->whereBetween('delivered_on', [$from, $to])->whereNull('cancelled_at')->selectRaw('delivered_on, SUM(total_cents) AS total')->groupBy('delivered_on')->orderBy('delivered_on')->get()->map(fn ($r) => ['اليوم' => $r->delivered_on->format('d/m/Y'), 'المبيعات' => (int) $r->total])->all();
         $pendingIds = CustomerOrder::withTrashed()->whereNull('delivered_on')->whereNull('cancelled_at')->select('id');
@@ -162,10 +162,14 @@ class ReportService
                 }
                 break;
             case 'inventory':$title = 'تقرير المخزون';
-                foreach (Product::where('track_stock', true)->get() as $p) {
+                foreach (Product::orderBy('name')->get() as $p) {
                     foreach (StockLocation::all() as $l) {
                         $qty = $inventory->quantity($p, $l->id);
-                        $rows[] = ['الصنف' => $p->name, 'المخزن' => $l->name, 'الكمية' => $qty, 'قيمة المخزون' => $qty * $p->avg_cost_cents, 'التنبيه' => $qty <= $p->min_qty ? 'تحت الحد الأدنى' : '—'];
+                        if (! $p->track_stock && $qty === 0) {
+                            continue;
+                        }
+                        $alert = $qty < 0 ? 'مطلوب شراء '.abs($qty) : ($p->track_stock && $qty <= $p->min_qty ? 'تحت الحد الأدنى' : '—');
+                        $rows[] = ['الصنف' => $p->name, 'النوع' => $p->stock_label, 'المخزن' => $l->name, 'الكمية' => $qty, 'سعر التكلفة' => $p->cost_cents, 'قيمة المخزون' => max(0, $qty) * $p->cost_cents, 'التنبيه' => $alert];
                     }
                 }
                 break;
@@ -202,6 +206,6 @@ class ReportService
             $sections['استهلاك الأصناف'] = StockMovement::with('product')->whereNotNull('customer_order_id')->whereBetween('occurred_on', [$from, $to])->get()->groupBy('product_id')->map(fn ($g) => ['الصنف' => $g->first()->product?->name, 'صافي الكمية المستهلكة' => -(int) $g->sum('quantity')])->values()->all();
         }
 
-        return ['title' => $title, 'period' => $month, 'summary' => [], 'money_summary' => [], 'sections' => $sections, 'money_columns' => ['المتوقع', 'المستلم', 'العمولة', 'الزيادة', 'المساهمات', 'المصروفات الشخصية', 'المسحوبات', 'صافي الفترة', 'الصافي التراكمي', 'قيمة المخزون', 'المبلغ', 'الفواتير', 'الرصيد', 'المدفوع', 'خصم السلف', 'السلف المفتوحة', 'النقدية']];
+        return ['title' => $title, 'period' => $month, 'summary' => [], 'money_summary' => [], 'sections' => $sections, 'money_columns' => ['سعر التكلفة', 'المتوقع', 'المستلم', 'العمولة', 'الزيادة', 'المساهمات', 'المصروفات الشخصية', 'المسحوبات', 'صافي الفترة', 'الصافي التراكمي', 'قيمة المخزون', 'المبلغ', 'الفواتير', 'الرصيد', 'المدفوع', 'خصم السلف', 'السلف المفتوحة', 'النقدية']];
     }
 }

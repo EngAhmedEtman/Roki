@@ -66,13 +66,17 @@ class CustomerOrder extends Model
     public function getItemsSummaryAttribute(): string
     {
         $cards = $this->items->where('kind', 'design')->sum('quantity');
+        $stickers = $this->items->where('kind', 'sticker')->sum('quantity');
         $products = $this->items->where('kind', 'product')->sum('quantity');
         $parts = [];
         if ($cards) {
             $parts[] = $cards.' كارت';
         }
+        if ($stickers) {
+            $parts[] = $stickers.' استيكر';
+        }
         if ($products) {
-            $parts[] = $products.($cards ? ' قطعة إضافية' : ' قطعة');
+            $parts[] = $products.($cards || $stickers ? ' قطعة إضافية' : ' قطعة');
         }
         $parts[] = $this->items->count().' بند';
 

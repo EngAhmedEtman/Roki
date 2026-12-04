@@ -43,6 +43,26 @@ class LedgerTransaction extends Model
         return $this->belongsTo(LedgerCategory::class, 'ledger_category_id');
     }
 
+    public function partner()
+    {
+        return $this->belongsTo(Partner::class);
+    }
+
+    public function counterPartner()
+    {
+        return $this->belongsTo(Partner::class, 'counter_partner_id');
+    }
+
+    public function employee()
+    {
+        return $this->belongsTo(Employee::class);
+    }
+
+    public function supplier()
+    {
+        return $this->belongsTo(Supplier::class);
+    }
+
     public function creator()
     {
         return $this->belongsTo(User::class, 'created_by');

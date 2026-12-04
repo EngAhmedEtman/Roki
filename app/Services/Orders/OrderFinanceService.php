@@ -160,8 +160,9 @@ class OrderFinanceService
 
     public function profitability(CustomerOrder $order): array
     {
-        $product = (int) $order->items()->selectRaw('COALESCE(SUM(quantity * unit_cost_cents),0) AS cost')->value('cost');
-        $supplies = (int) $order->supplies()->selectRaw('COALESCE(SUM(quantity * unit_cost_cents),0) AS cost')->value('cost');
+        // Before the order uses its products the product's current cost is shown as an estimate.
+        $product = (int) \App\Models\CustomerOrderItem::query()->where('customer_order_items.customer_order_id', $order->id)->where('customer_order_items.kind', 'product')->leftJoin('products', 'products.id', '=', 'customer_order_items.product_id')->selectRaw('COALESCE(SUM(customer_order_items.quantity * COALESCE(customer_order_items.unit_cost_cents, products.cost_cents, 0)),0) AS cost')->value('cost');
+        $supplies = (int) $order->supplies()->leftJoin('products', 'products.id', '=', 'order_supplies.product_id')->selectRaw('COALESCE(SUM(order_supplies.quantity * COALESCE(order_supplies.unit_cost_cents, products.cost_cents, 0)),0) AS cost')->value('cost');
         $print = (int) SupplierBill::where('customer_order_id', $order->id)->where('type', 'print')->sum('amount_cents');
         $direct = (int) $order->transactions()->effective()->whereIn('type', ['expense', 'partner_paid_expense'])->sum('amount_cents');
 

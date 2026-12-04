@@ -19,8 +19,10 @@ if (form) {
         summary.replaceChildren();
         const items = currentRows.map((row, index) => {
             row.querySelectorAll('[data-field]').forEach(field => { field.name = `items[${index}][${field.dataset.field}]`; });
-            const product = row.querySelector('[data-field=kind]').value === 'product';
-            const itemLabel = `${product ? 'منتج' : 'التصميم'} ${index + 1}`;
+            const kind = row.querySelector('[data-field=kind]').value;
+            const product = kind === 'product';
+            const kindLabel = { product: 'منتج', sticker: 'استيكر', design: 'كارت' }[kind] || 'كارت';
+            const itemLabel = `${kindLabel} ${index + 1}`;
             row.querySelector('[data-item-number]').textContent = itemLabel;
             row.querySelector('[data-remove-item]').disabled = currentRows.length === 1;
             const quantity = row.querySelector('[data-field=quantity]').value;
@@ -29,7 +31,7 @@ if (form) {
             row.querySelector('[data-line-total]').textContent = amount !== null ? money(amount) : '—';
             const line = document.createElement('div');
             const label = document.createElement('span');
-            label.textContent = `${row.querySelector('[data-field=title]').value || itemLabel} · ${quantity || '—'} ${product ? 'قطعة' : 'كارت'}`;
+            label.textContent = `${row.querySelector('[data-field=title]').value || itemLabel} · ${quantity || '—'} ${product ? 'قطعة' : kindLabel}`;
             const total = document.createElement('strong');
             total.textContent = amount !== null ? money(amount) : '—';
             line.append(label, total);
@@ -72,7 +74,7 @@ if (form) {
         });
     }
     form.addEventListener('input', () => { dirty = true; update(); });
-    const moneyFields = '[data-field=unit_price], [name=discount], [name=shipping], [name=paid]';
+    const moneyFields = '[data-field=unit_price], [data-field=unit_cost], [name=discount], [name=shipping], [name=paid]';
     form.querySelectorAll(moneyFields).forEach(input => { input.value = compactDecimal(input.value); });
     form.addEventListener('focusout', event => {
         if (event.target.matches(moneyFields)) event.target.value = compactDecimal(event.target.value);

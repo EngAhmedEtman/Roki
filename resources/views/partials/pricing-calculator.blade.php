@@ -73,7 +73,7 @@
                         <div><dt>{{ $rate['label'] ?: 'مجموعة مناطق '.($loop->iteration) }}</dt><dd>{{ \App\Support\Money::number($rate['cents'], true) }} ج.م.</dd></div>
                     @endforeach
                     </dl>
-                    @php($shippingPrices = array_column($pricing['shippingRates'], 'cents'))
+                    @php $shippingPrices = array_column($pricing['shippingRates'], 'cents'); @endphp
                     @if(min($shippingPrices) !== max($shippingPrices))<p>أقل شحن {{ \App\Support\Money::number(min($shippingPrices), true) }} ج.م. · أعلى شحن {{ \App\Support\Money::number(max($shippingPrices), true) }} ج.م.</p>@endif
                 @else
                     <p>بنتفق على تكلفة الشحن حسب عنوانك.</p>

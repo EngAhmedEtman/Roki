@@ -4,7 +4,7 @@
         <a class="report-export" href="{{ route('admin.analytics.campaigns.export', ['period' => $traffic['period']]) }}">تنزيل الحملات CSV <i data-lucide="download" aria-hidden="true"></i></a>
     </div>
     <p class="traffic-subtitle">الزيارات اللي بدأت في الفترة هي أساس النسب هنا. البيانات التفصيلية الجديدة {{ $reports['since'] ? 'بدأت '.\Carbon\Carbon::parse($reports['since'])->timezone('Africa/Cairo')->format('d/m/Y') : 'هتظهر مع أول زيارة بعد التحديث' }}؛ السجلات القديمة مش محسوبة كأجهزة أو مصادر مجهولة بالتخمين.</p>
-    @php($totals = $reports['totals'])
+    @php $totals = $reports['totals']; @endphp
     <div class="report-rates">
         <article><span>نسبة فتح الأسعار</span><strong>{{ $totals['pricingRate'] }}%</strong><small>{{ $totals['pricing'] }} زيارة من {{ $totals['visits'] }}</small></article>
         <article><span>نسبة التواصل على واتساب</span><strong>{{ $totals['whatsappRate'] }}%</strong><small>{{ $totals['whatsapp'] }} زيارة ضغطت الزر</small></article>

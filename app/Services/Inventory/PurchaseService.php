@@ -14,7 +14,6 @@ use App\Services\Finance\LedgerService;
 use App\Services\Finance\PeriodLockService;
 use App\Services\Orders\OrderFinanceService;
 use App\Support\CairoDate;
-use App\Support\Money;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -25,7 +24,8 @@ class PurchaseService
         return DB::transaction(function () use ($supplier, $items, $date, $key, $paid, $account, $reference) {
             if ($old = Purchase::where('idempotency_key', $key)->first()) {
                 return $old;
-            }app(PeriodLockService::class)->assertOpen($date);
+            }
+            app(PeriodLockService::class)->assertOpen($date);
             if (! Supplier::findOrFail($supplier)->is_active || ! $items) {
                 throw ValidationException::withMessages(['purchase' => 'حدد موردًا وبنودًا.']);
             }
@@ -44,11 +44,11 @@ class PurchaseService
                 }
                 $line = $qty * $cost;
                 $total += $line;
-                $before = $stock->quantity($p);
-                $avg = Money::divide($before * $p->avg_cost_cents + $line, $before + $qty);
-                $p->update(['avg_cost_cents' => $avg]);
-                PurchaseItem::create(['purchase_id' => $purchase->id, 'product_id' => $p->id, 'stock_location_id' => $row['stock_location_id'], 'quantity' => $qty, 'unit_cost_cents' => $cost, 'total_cents' => $line]);
-                $stock->move($p->id, (int) $row['stock_location_id'], $qty, 'purchase', $date, $cost, ['purchase_id' => $purchase->id]);
+                // The latest purchase price becomes the product's cost for everything that follows.
+                $p->update(['cost_cents' => $cost]);
+                $location = $p->track_stock ? (int) $row['stock_location_id'] : $stock->defaultLocation();
+                PurchaseItem::create(['purchase_id' => $purchase->id, 'product_id' => $p->id, 'stock_location_id' => $location, 'quantity' => $qty, 'unit_cost_cents' => $cost, 'total_cents' => $line]);
+                $stock->move($p->id, $location, $qty, 'purchase', $date, $cost, ['purchase_id' => $purchase->id]);
             }
             if ($paid < 0 || $paid > $total) {
                 throw ValidationException::withMessages(['paid' => 'المدفوع يتجاوز الفاتورة.']);
@@ -79,13 +79,12 @@ class PurchaseService
             }
         }
         $bill = SupplierBill::withTrashed()->where('customer_order_id', $order->id)->where('type', 'print')->first();
-        if ($order->print_cost_cents > 0) {
-            if (! $order->print_supplier_id) {
-                throw ValidationException::withMessages(['print_supplier_id' => 'حدد المطبعة.']);
-            }
+        // Without a print shop the cost still counts in the order's profit; the payable is recorded once one is chosen.
+        if ($order->print_cost_cents > 0 && $order->print_supplier_id) {
             if ($bill?->trashed()) {
                 $bill->restore();
-            }SupplierBill::updateOrCreate(['customer_order_id' => $order->id, 'type' => 'print'], ['supplier_id' => $order->print_supplier_id, 'amount_cents' => $order->print_cost_cents, 'occurred_on' => CairoDate::today(), 'created_by' => auth()->id()]);
+            }
+            SupplierBill::updateOrCreate(['customer_order_id' => $order->id, 'type' => 'print'], ['supplier_id' => $order->print_supplier_id, 'amount_cents' => $order->print_cost_cents, 'occurred_on' => CairoDate::today(), 'created_by' => auth()->id()]);
         } elseif ($bill && ! $bill->trashed()) {
             $bill->delete();
         }

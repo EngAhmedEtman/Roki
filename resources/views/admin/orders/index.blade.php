@@ -1,16 +1,80 @@
 @extends('layouts.admin')
-@section('breadcrumbs')<span>الطلبات</span>@endsection
+@section('title', 'الطلبات')
+@php
+    $statusTones = ['new' => 'info', 'preparing' => 'warning', 'approval' => 'violet', 'production' => 'warning', 'ready' => 'primary', 'shipped' => 'info', 'delivered' => 'success', 'completed' => 'success', 'cancelled' => 'danger'];
+    $payTones = ['unpaid' => 'danger', 'deposit' => 'warning', 'with_courier' => 'info', 'paid' => 'success'];
+    $methods = ['aramex' => 'أراميكس', 'employee' => 'موظف', 'pickup' => 'استلام'];
+@endphp
 @section('content')
-<div class="orders-page">
-    <header class="orders-heading"><div><p class="orders-eyebrow">كل تفاصيل العميل في مكان واحد</p><h1>طلبات العملاء</h1><p>تابع التجهيز والشحن والمدفوعات، وارجع للملفات الأصلية وقت ما تحتاج.</p></div><a class="orders-button primary" href="{{ route('admin.orders.create') }}">+ طلب جديد</a></header>
-    <div class="orders-stats"><article><span>طلبات تحت التنفيذ</span><strong>{{ $stats['active'] }}</strong></article><article><span>ميعاد تسليمها اليوم</span><strong>{{ $stats['today'] }}</strong></article><article><span>المتبقي تحصيله — كل الطلبات غير الملغاة</span><strong>{{ \App\Models\CustomerOrder::money((int) $stats['balance']) }}</strong></article>@can('courier.view')<article><span>طلبات عند أراميكس</span><strong>{{ $stats['courier'] }}</strong></article>@endcan</div>
-    <form class="orders-filters" method="GET"><label>ابحث عن طلب<input name="q" value="{{ $filters['q'] ?? '' }}" placeholder="رقم الطلب، العميل، التليفون، كود أراميكس"></label><label>الحالة<select name="status"><option value="">كل الحالات</option>@foreach(\App\Models\CustomerOrder::STATUSES as $value => $label)<option value="{{ $value }}" @selected(($filters['status'] ?? '') === $value)>{{ $label }}</option>@endforeach</select></label><label>حالة الدفع<select name="payment_status"><option value="">الكل</option>@foreach(\App\Models\CustomerOrder::PAYMENT_STATUSES as $key=>$label)<option value="{{ $key }}" @selected(request('payment_status')===$key)>{{ $label }}</option>@endforeach</select></label><label>المصدر<select name="source"><option value="">الكل</option>@foreach(\App\Models\CustomerOrder::SOURCES as $key=>$label)<option value="{{ $key }}" @selected(request('source')===$key)>{{ $label }}</option>@endforeach</select></label><label>التسليم<select name="delivery_method"><option value="">الكل</option><option value="aramex">أراميكس</option><option value="employee">موظف</option><option value="pickup">استلام</option></select></label><label class="orders-check"><input type="checkbox" name="archived" value="1" @checked(request()->boolean('archived'))> الأرشيف</label><label class="orders-check"><input type="checkbox" name="overdue" value="1" @checked(request()->boolean('overdue'))> متأخر عن التسليم</label><button class="orders-button" type="submit">عرض النتائج</button><a href="{{ route('admin.orders.index') }}">مسح الفلاتر</a></form>
-    <div class="orders-list">
-        @forelse($orders as $order)
-            <article class="order-list-card"><div><div class="order-list-title"><strong>{{ $order->code }}</strong><span class="order-status status-{{ $order->status }}">{{ \App\Models\CustomerOrder::STATUSES[$order->status] }}</span>@if($order->trashed())<span class="order-status">مؤرشف</span>@endif</div><x-ui.badge>{{ \App\Models\CustomerOrder::PAYMENT_STATUSES[$order->payment_status] }}</x-ui.badge><h2>{{ $order->customer_name }}</h2><p dir="ltr">{{ $order->phone }}</p><p>{{ $order->items_summary }}</p></div><div class="order-list-details"><p>الإجمالي <strong>{{ \App\Models\CustomerOrder::money($order->total_cents) }}</strong></p><p>المتبقي <strong>{{ \App\Models\CustomerOrder::money($order->balance_cents) }}</strong></p><p>أراميكس: {{ $order->aramex_code ?: 'لم يُحدد' }}</p><p>التسليم: {{ $order->delivery_date?->format('d/m/Y') ?? 'لم يُحدد' }}</p><small>أُضيف {{ $order->created_at->timezone('Africa/Cairo')->format('d/m/Y h:i A') }}</small></div><div class="order-list-actions">@if($order->trashed())<form method="POST" action="{{ route('admin.orders.restore', $order->id) }}">@csrf<button class="orders-button primary">استرجاع الطلب</button></form>@else<a class="orders-button primary" href="{{ route('admin.orders.show', $order) }}">تفاصيل الطلب</a><a class="orders-button" href="{{ route('admin.orders.edit', $order) }}">تعديل</a>@endif</div></article>
-        @empty<div class="orders-empty"><h2>مفيش طلبات في العرض ده</h2><p>أضف أول طلب أو غيّر الفلاتر، وهتلاقي تفاصيله ومرفقاته هنا.</p></div>@endforelse
+    <x-ui.page-header title="الطلبات" description="تابع التجهيز والشحن والتحصيل لكل طلب.">
+        @can('courier.view')<a class="btn btn-outline" href="{{ route('admin.courier') }}"><i data-lucide="truck"></i>تحصيلات أراميكس</a>@endcan
+        @can('orders.create')<a class="btn btn-primary" href="{{ route('admin.orders.create') }}"><i data-lucide="plus"></i>طلب جديد</a>@endcan
+    </x-ui.page-header>
+
+    <div class="metrics">
+        <x-ui.metric label="تحت التنفيذ" :value="$stats['active']" icon="loader" tone="primary" />
+        <x-ui.metric label="تسليمها النهارده" :value="$stats['today']" icon="calendar-check" tone="warning" />
+        <x-ui.metric label="المتبقي تحصيله" :value="\App\Models\CustomerOrder::money((int) $stats['balance'])" icon="wallet" tone="success" hint="كل الطلبات غير الملغاة" />
+        @can('courier.view')<x-ui.metric label="عند أراميكس" :value="$stats['courier']" icon="truck" tone="info" :href="route('admin.courier')" />@endcan
     </div>
-    <div class="orders-pagination">{{ $orders->links() }}</div>
-</div>
+
+    <x-ui.filters :reset="route('admin.orders.index')">
+        <x-ui.input name="q" label="بحث" :value="$filters['q'] ?? ''" placeholder="رقم الطلب، العميل، التليفون، كود أراميكس" />
+        <x-ui.select name="status" label="الحالة" :options="\App\Models\CustomerOrder::STATUSES" :value="$filters['status'] ?? ''" placeholder="كل الحالات" />
+        <x-ui.select name="payment_status" label="الدفع" :options="\App\Models\CustomerOrder::PAYMENT_STATUSES" :value="request('payment_status')" placeholder="الكل" />
+        <x-ui.select name="source" label="المصدر" :options="\App\Models\CustomerOrder::SOURCES" :value="request('source')" placeholder="الكل" />
+        <x-ui.select name="delivery_method" label="التسليم" :options="$methods" :value="request('delivery_method')" placeholder="الكل" />
+        <div class="field" style="flex:0 0 auto">
+            <span class="field__label">&nbsp;</span>
+            <div class="flex gap-3">
+                <label class="check"><input type="checkbox" name="overdue" value="1" @checked(request()->boolean('overdue'))> متأخر</label>
+                <label class="check"><input type="checkbox" name="archived" value="1" @checked(request()->boolean('archived'))> الأرشيف</label>
+            </div>
+        </div>
+    </x-ui.filters>
+
+    <x-ui.panel :title="'الطلبات ('.number_format($orders->total()).')'" flush>
+        @if($orders->isEmpty())
+            <x-ui.empty title="مفيش طلبات في العرض ده" text="ضيف أول طلب أو غيّر الفلاتر." icon="clipboard-list">
+                @can('orders.create')<a class="btn btn-primary" href="{{ route('admin.orders.create') }}"><i data-lucide="plus"></i>طلب جديد</a>@endcan
+            </x-ui.empty>
+        @else
+            <x-ui.table>
+                <thead><tr><th>الطلب</th><th>البنود</th><th>الحالة</th><th>التسليم</th><th class="num">الإجمالي</th><th class="num">المتبقي</th><th class="actions"></th></tr></thead>
+                <tbody>
+                    @foreach($orders as $order)
+                        <tr @class(['is-muted' => $order->trashed()])>
+                            <td class="cell-main">
+                                <a class="cell-title" href="{{ $order->trashed() ? '#' : route('admin.orders.show', $order) }}">{{ $order->code }} · {{ $order->customer_name }}</a>
+                                <span class="cell-sub"><bdi>{{ $order->phone }}</bdi> · {{ $order->created_at->timezone('Africa/Cairo')->format('d/m h:i A') }}</span>
+                            </td>
+                            <td data-label="البنود"><span class="text-muted">{{ $order->items_summary }}</span></td>
+                            <td data-label="الحالة">
+                                <x-ui.badge :tone="$statusTones[$order->status] ?? 'neutral'">{{ \App\Models\CustomerOrder::STATUSES[$order->status] }}</x-ui.badge>
+                                @if($order->trashed())<x-ui.badge tone="neutral">مؤرشف</x-ui.badge>@endif
+                            </td>
+                            <td data-label="التسليم">
+                                {{ $methods[$order->delivery_method] ?? '—' }}
+                                <span class="cell-sub @if($order->delivery_date && $order->delivery_date->lt(today('Africa/Cairo')) && ! in_array($order->status, ['delivered', 'completed', 'cancelled'], true)) text-danger @endif">{{ $order->delivery_date?->format('d/m/Y') ?? 'بدون ميعاد' }}@if($order->aramex_code) · <bdi>{{ $order->aramex_code }}</bdi>@endif</span>
+                            </td>
+                            <td data-label="الإجمالي" class="num">{{ \App\Models\CustomerOrder::money($order->total_cents) }}</td>
+                            <td data-label="المتبقي" class="num">
+                                <span @class(['font-bold', 'text-warning' => $order->balance_cents > 0])>{{ \App\Models\CustomerOrder::money($order->balance_cents) }}</span>
+                                <span class="cell-sub"><x-ui.badge :tone="$payTones[$order->payment_status] ?? 'neutral'" plain>{{ \App\Models\CustomerOrder::PAYMENT_STATUSES[$order->payment_status] }}</x-ui.badge></span>
+                            </td>
+                            <td class="actions">
+                                @if($order->trashed())
+                                    @can('orders.archive')<form method="POST" action="{{ route('admin.orders.restore', $order->id) }}">@csrf<button class="btn btn-soft btn-sm">استرجاع</button></form>@endcan
+                                @else
+                                    @can('orders.edit')<a class="btn btn-ghost btn-icon btn-sm" href="{{ route('admin.orders.edit', $order) }}" title="تعديل" aria-label="تعديل {{ $order->code }}"><i data-lucide="pencil"></i></a>@endcan
+                                    <a class="btn btn-ghost btn-icon btn-sm" href="{{ route('admin.orders.show', $order) }}" title="التفاصيل" aria-label="تفاصيل {{ $order->code }}"><i data-lucide="chevron-left"></i></a>
+                                @endif
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </x-ui.table>
+            @if($orders->hasPages())<div class="pagination-wrap">{{ $orders->links() }}</div>@endif
+        @endif
+    </x-ui.panel>
 @endsection
-@push('scripts')@vite('resources/js/orders.js')@endpush

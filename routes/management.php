@@ -47,11 +47,16 @@ Route::middleware(['auth', 'active', 'staff'])->prefix('admin')->name('admin.')-
     Route::post('product-categories', [InventoryController::class, 'category'])->middleware('can:inventory.manage')->name('products.categories');
     Route::post('packaging', [InventoryController::class, 'template'])->middleware('can:inventory.manage')->name('packaging.store');
     Route::get('purchases', [InventoryController::class, 'purchases'])->middleware('can:inventory.purchase')->name('purchases');
+    Route::get('purchases/create', [InventoryController::class, 'purchaseCreate'])->middleware('can:inventory.purchase')->name('purchases.create');
+    Route::get('purchases/{purchase}', [InventoryController::class, 'purchaseShow'])->middleware('can:inventory.purchase')->name('purchases.show');
     Route::post('purchases', [InventoryController::class, 'purchase'])->middleware('can:inventory.purchase')->name('purchases.store');
     Route::get('stock', [InventoryController::class, 'stock'])->middleware('can:inventory.transfer')->name('stock');
+    Route::get('stock/transfer', [InventoryController::class, 'transferForm'])->middleware('can:inventory.transfer')->name('stock.transfer.create');
+    Route::get('stock/count', [InventoryController::class, 'countForm'])->middleware('can:inventory.adjust')->name('stock.count');
     Route::post('stock/transfer', [InventoryController::class, 'transfer'])->middleware('can:inventory.transfer')->name('stock.transfer');
     Route::post('stock/adjust', [InventoryController::class, 'adjust'])->middleware('can:inventory.adjust')->name('stock.adjust');
     Route::get('suppliers', [InventoryController::class, 'suppliers'])->middleware('can:suppliers.view')->name('suppliers');
+    Route::get('suppliers/{supplier}', [InventoryController::class, 'supplier'])->middleware('can:suppliers.view')->name('suppliers.show');
     Route::post('suppliers', [InventoryController::class, 'saveSupplier'])->middleware('can:inventory.manage')->name('suppliers.store');
     Route::post('suppliers/{supplier}', [InventoryController::class, 'saveSupplier'])->middleware('can:inventory.manage')->name('suppliers.update');
     Route::get('custody', [CustodyController::class, 'index'])->middleware('can:custody.manage')->name('custody');

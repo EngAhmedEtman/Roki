@@ -36,6 +36,12 @@ class AdminController extends Controller
             $data['ownBalance'] = $user->employee?->account ? app(BalanceService::class)->accountBalance($user->employee->account) : 0;
         }
 
+        if ($user->can('orders.view')) {
+            $data['recentOrders'] = \App\Models\CustomerOrder::query()
+                ->when($user->restrictToOwnCustody(), fn ($q) => $q->where('delivery_employee_id', $user->employee?->id ?? 0))
+                ->latest('id')->limit(6)->get();
+        }
+
         return response()->view('admin.dashboard', $data)->header('Cache-Control', 'private, no-store');
     }
 

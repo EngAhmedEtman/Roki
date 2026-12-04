@@ -11,6 +11,7 @@ use App\Models\LedgerCategory;
 use App\Models\OrderAttachment;
 use App\Models\PackagingTemplate;
 use App\Models\Setting;
+use App\Models\Supplier;
 use App\Models\StockLocation;
 use App\Services\Finance\LedgerService;
 use App\Services\Inventory\InventoryService;
@@ -108,12 +109,16 @@ class CustomerOrderService
                 }
                 $order->stock_location_id = $data['stock_location_id'] ?? $order->stock_location_id ?? StockLocation::where('is_default', true)->value('id');
                 $order->courier_account_id = $data['courier_account_id'] ?? $order->courier_account_id;
-                if (auth()->user()?->can('orders.view_costs')) {
-                    $default = (int) Setting::where('key', 'card_print_cost_cents')->value('value');
-                    $cards = collect($data['items'])->filter(fn ($i) => ($i['kind'] ?? 'design') === 'design')->sum('quantity');
-                    $order->print_cost_cents = isset($data['print_cost']) ? self::cents($data['print_cost']) : ($existing ? $order->print_cost_cents : $default * $cards);
-                    $order->print_supplier_id = $data['print_supplier_id'] ?? $order->print_supplier_id ?? (Setting::where('key', 'default_print_supplier_id')->value('value') ?: null);
+                $canSeeCosts = (bool) auth()->user()?->can('orders.view_costs');
+                if ($canSeeCosts && ! empty($data['print_supplier_id'])) {
+                    $order->print_supplier_id = $data['print_supplier_id'];
                 }
+                $order->print_supplier_id ??= Setting::where('key', 'default_print_supplier_id')->value('value') ?: null;
+                if (! $order->print_supplier_id) {
+                    $printShops = Supplier::where('type', 'print')->where('is_active', true)->limit(2)->pluck('id');
+                    $order->print_supplier_id = $printShops->count() === 1 ? $printShops->first() : null;
+                }
+                $printDefaults = ['design' => (int) Setting::where('key', 'card_print_cost_cents')->value('value'), 'sticker' => (int) Setting::where('key', 'sticker_print_cost_cents')->value('value')];
                 $order->status = $desiredStatus === 'delivered' ? ($existing ? $order->getOriginal('status') : 'new') : $desiredStatus;
                 $order->fill(['subtotal_cents' => $subtotal, 'discount_cents' => $discount, 'shipping_cents' => $shipping, 'total_cents' => $total, 'version' => $existing ? $order->version + 1 : 1])->save();
                 $kept = [];
@@ -123,7 +128,8 @@ class CustomerOrderService
                         throw ValidationException::withMessages(['items' => 'أحد البنود لا يتبع هذا الطلب.']);
                     }
                     $kind = $row['kind'] ?? $item->kind ?? 'design';
-                    $designId = $kind === 'design' ? ($row['design_id'] ?? null) : null;
+                    $kindChanged = $item->exists && $item->kind !== $kind;
+                    $designId = in_array($kind, CustomerOrderItem::PRINT_KINDS, true) ? ($row['design_id'] ?? null) : null;
                     $newDesign = $item->design_id != $designId;
                     $design = $designId ? Design::with('media')->find($designId) : null;
                     $title = trim($row['title'] ?? '') ?: ($design?->title ?: $item->title);
@@ -133,8 +139,15 @@ class CustomerOrderService
                     $item->fill(collect($row)->only(['quantity', 'notes'])->all());
                     $item->kind = $kind;
                     $productId = $kind === 'product' ? ($row['product_id'] ?? null) : null;
-                    if ($item->product_id != $productId) {
-                        $item->unit_cost_cents = null;
+                    if ($kind === 'product') {
+                        // Product cost is taken from the product when the order uses it.
+                        if ($item->product_id != $productId || $kindChanged) {
+                            $item->unit_cost_cents = null;
+                        }
+                    } elseif ($canSeeCosts && isset($row['unit_cost']) && $row['unit_cost'] !== '') {
+                        $item->unit_cost_cents = self::cents($row['unit_cost']);
+                    } elseif ($item->unit_cost_cents === null || $kindChanged) {
+                        $item->unit_cost_cents = $printDefaults[$kind];
                     }
                     $item->product_id = $productId;
                     $item->design_id = $designId;
@@ -162,6 +175,9 @@ class CustomerOrderService
                     $this->attach($order, null, $pdf, false, $stored);
                 }
                 $order->items()->whereNotIn('id', $kept)->delete();
+                // Cards and stickers are printed for this order only: their cost is the sum of the printed lines.
+                $order->print_cost_cents = (int) $order->items()->whereIn('kind', CustomerOrderItem::PRINT_KINDS)->selectRaw('COALESCE(SUM(quantity * unit_cost_cents), 0) AS cost')->value('cost');
+                $order->save();
                 if (array_key_exists('supplies', $data) || ! empty($data['supplies_present']) || ! empty($data['packaging_template_id'])) {
                     $supplyRows = $data['supplies'] ?? [];
                     if (! empty($data['packaging_template_id'])) {

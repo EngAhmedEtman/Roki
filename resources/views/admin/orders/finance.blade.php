@@ -1,5 +1,110 @@
-<section class="orders-panel"><h2>الدفعات</h2><x-ui.table><thead><tr><th>التاريخ</th><th>النوع</th><th>الحساب</th><th>المبلغ</th><th>المستخدم</th></tr></thead><tbody>@foreach($order->transactions()->with(['toAccount','creator'])->whereIn('type',['order_payment','courier_receivable','deposit_refund'])->get() as $payment)<tr><td>{{ $payment->occurred_on->format('d/m/Y') }}</td><td>{{ __('finance.types.'.$payment->type) }} @if($payment->reversed_at) · معكوسة @endif</td><td>{{ $payment->toAccount?->name }}</td><td><x-ui.money :cents="$payment->amount_cents" /></td><td>{{ $payment->creator?->name }} @can('transactions.reverse')@if(!$payment->reversed_at&&$payment->type==='order_payment'&&!$order->delivered_on)<details><summary>عكس / نقل الدفعة</summary><form class="ui-form" method="post" action="{{ route('admin.orders.payment.reverse',[$order,$payment]) }}">@csrf<input type="hidden" name="idempotency_key" value="{{ \Illuminate\Support\Str::uuid() }}"><label>السبب<input name="reason" required></label><x-ui.account-select label="حساب جديد للنقل (اختياري)" /><button class="ui-button">تأكيد التصحيح</button></form></details>@endif @endcan</td></tr>@endforeach</tbody></x-ui.table>
-@can('orders.payments')@if(!$order->delivered_on&&!$order->cancelled_at)<x-ui.modal title="+ دفعة"><form class="ui-form" method="post" action="{{ route('admin.orders.payment',$order) }}">@csrf<input type="hidden" name="idempotency_key" value="{{ \Illuminate\Support\Str::uuid() }}"><x-ui.money-input name="amount" /><x-ui.account-select required /><label>التاريخ<input type="date" name="occurred_on" value="{{ \App\Support\CairoDate::today() }}" required></label><button class="ui-button">حفظ الدفعة</button></form></x-ui.modal>@endif @endcan</section>
-@can('orders.view_costs')@php($profit=app(\App\Services\Orders\OrderFinanceService::class)->profitability($order))<section class="orders-panel"><h2>ربحية الطلب {{ $order->delivered_on ? '' : '— تقديري' }}</h2><dl>@foreach(['revenue'=>'إجمالي إيراد الطلب','products'=>'تكلفة المنتجات','supplies'=>'المستلزمات','printing'=>'الطباعة','direct'=>'الشحن والتكاليف المباشرة','profit'=>'صافي ربح الطلب'] as $key=>$label)<div class="flex justify-between py-2"><dt>{{ $label }}</dt><dd><x-ui.money :cents="$profit[$key]" /></dd></div>@endforeach</dl></section>@endcan
-@can('orders.status')<section class="orders-panel"><h2>إجراءات الطلب</h2><p>الجاهزية تخصم المنتجات. التسليم يسجل تحصيل المتبقي في أراميكس أو عهدة الموظف أو حساب الاستلام.</p><form class="ui-form" method="post" action="{{ route('admin.orders.status',$order) }}" data-confirm="تأكيد الحالة وآثارها المالية والمخزنية؟">@csrf<input type="hidden" name="idempotency_key" value="{{ \Illuminate\Support\Str::uuid() }}"><label>الإجراء<select name="status"><option value="ready">جاهز</option><option value="shipped">تم الشحن</option><option value="delivered">تم التسليم والتحصيل</option><option value="cancelled">إلغاء الطلب</option>@can('orders.revert_delivery')<option value="revert">عكس التسليم</option>@endcan</select></label><label>التاريخ<input type="date" name="occurred_on" value="{{ \App\Support\CairoDate::today() }}" required></label><x-ui.account-select label="حساب التحصيل أو رد العربون" /><label>العربون عند الإلغاء<select name="deposit"><option value="refund">رد للعميل</option><option value="forfeit">غير مسترد</option></select></label><label>السبب<input name="reason"></label><button class="ui-button">تنفيذ</button></form></section>@endcan
-<section class="orders-panel"><h2>رسائل واتساب</h2>@php($message='تأكيد طلب '.$order->code.' — الإجمالي '.\App\Support\Money::number($order->total_cents).' ج.م.، العربون '.\App\Support\Money::number($order->paid_cents).'، والباقي '.\App\Support\Money::number($order->balance_cents))<a class="ui-button" target="_blank" rel="noopener" href="{{ $order->whatsapp_url.'?text='.rawurlencode($message) }}">مراجعة رسالة التأكيد</a>@if($order->aramex_code)<a class="ui-button" target="_blank" rel="noopener" href="{{ $order->whatsapp_url.'?text='.rawurlencode('كود أراميكس لطلبك '.$order->code.': '.$order->aramex_code) }}">مراجعة رسالة الشحن</a>@endif</section>
+{{-- Order money, actions and profitability. Rendered in the side column of the order page. --}}
+@php
+    $payments = $order->transactions()->with(['toAccount', 'fromAccount', 'creator'])->whereIn('type', ['order_payment', 'courier_receivable', 'deposit_refund'])->orderBy('id')->get();
+    $open = ! $order->delivered_on && ! $order->cancelled_at;
+@endphp
+<x-ui.panel title="الدفعات" icon="wallet" tone="success" flush>
+    <x-slot:actions>
+        @can('orders.payments')
+            @if($open)<button type="button" class="btn btn-soft btn-sm" data-modal-open="order-payment"><i data-lucide="plus"></i>دفعة</button>@endif
+        @endcan
+    </x-slot:actions>
+    @if($payments->isEmpty())
+        <x-ui.empty title="مفيش دفعات" text="العربون والتحصيل بيظهروا هنا." icon="wallet" />
+    @else
+        <div class="list-rows">
+            @foreach($payments as $payment)
+                <div @class(['text-muted' => $payment->reversed_at])>
+                    <span>
+                        <strong>{{ __('finance.types.'.$payment->type) }}</strong> @if($payment->reversed_at)<x-ui.badge tone="danger">معكوسة</x-ui.badge>@endif
+                        <span class="cell-sub">{{ $payment->occurred_on->format('d/m/Y') }} · {{ ($payment->toAccount ?? $payment->fromAccount)?->name }} · {{ $payment->creator?->name }}</span>
+                    </span>
+                    <span class="flex items-center gap-1">
+                        <x-ui.money :cents="$payment->type === 'deposit_refund' ? -$payment->amount_cents : $payment->amount_cents" />
+                        @can('transactions.reverse')
+                            @if(! $payment->reversed_at && $payment->type === 'order_payment' && $open)
+                                <button type="button" class="btn btn-ghost btn-icon btn-sm" title="عكس أو نقل الدفعة" aria-label="عكس أو نقل الدفعة" data-modal-open="order-payment-reverse" data-action="{{ route('admin.orders.payment.reverse', [$order, $payment]) }}"><i data-lucide="undo-2"></i></button>
+                            @endif
+                        @endcan
+                    </span>
+                </div>
+            @endforeach
+        </div>
+    @endif
+</x-ui.panel>
+
+@can('orders.status')
+    <x-ui.panel title="حالة الطلب" icon="list-checks">
+        <p class="text-xs text-muted mb-3">«جاهز» بيخصم المنتجات من المخزن. «تم التسليم» بيسجل الباقي على أراميكس أو عهدة الموظف أو حساب الاستلام.</p>
+        <div class="flex flex-wrap gap-2">
+            @if($open)
+                @unless(in_array($order->status, ['ready', 'shipped'], true))<button type="button" class="btn btn-outline btn-sm" data-modal-open="order-status" data-title="تجهيز الطلب" data-fill="{{ json_encode(['status' => 'ready']) }}"><i data-lucide="package-check"></i>جاهز</button>@endunless
+                @if($order->status !== 'shipped')<button type="button" class="btn btn-outline btn-sm" data-modal-open="order-status" data-title="تم الشحن" data-fill="{{ json_encode(['status' => 'shipped']) }}"><i data-lucide="truck"></i>اتشحن</button>@endif
+                <button type="button" class="btn btn-success btn-sm" data-modal-open="order-status" data-title="تم التسليم" data-fill="{{ json_encode(['status' => 'delivered']) }}"><i data-lucide="circle-check"></i>اتسلّم</button>
+                <button type="button" class="btn btn-danger-soft btn-sm" data-modal-open="order-status" data-title="إلغاء الطلب" data-fill="{{ json_encode(['status' => 'cancelled']) }}"><i data-lucide="x"></i>إلغاء</button>
+            @else
+                @can('orders.revert_delivery')<button type="button" class="btn btn-outline btn-sm" data-modal-open="order-status" data-title="عكس التسليم" data-fill="{{ json_encode(['status' => 'revert']) }}"><i data-lucide="undo-2"></i>عكس التسليم</button>@endcan
+            @endif
+        </div>
+    </x-ui.panel>
+@endcan
+
+@can('orders.view_costs')
+    @php $profit = app(\App\Services\Orders\OrderFinanceService::class)->profitability($order); @endphp
+    <x-ui.panel :title="'ربحية الطلب'.($order->delivered_on ? '' : ' — تقديري')" icon="trending-up" tone="violet">
+        <dl class="summary-list">
+            @foreach(['revenue' => 'إيراد الطلب', 'products' => 'تكلفة المنتجات', 'supplies' => 'المستلزمات', 'printing' => 'الطباعة (كروت واستيكرات)', 'direct' => 'الشحن والتكاليف المباشرة'] as $key => $label)
+                <div><dt>{{ $label }}</dt><dd><x-ui.money :cents="$profit[$key]" /></dd></div>
+            @endforeach
+            <div class="is-total"><dt>صافي ربح الطلب</dt><dd @class(['text-danger' => $profit['profit'] < 0, 'text-success' => $profit['profit'] > 0])><x-ui.money :cents="$profit['profit']" /></dd></div>
+        </dl>
+    </x-ui.panel>
+@endcan
+
+<x-ui.panel title="رسائل واتساب" icon="message-circle" tone="success">
+    @php $message = 'تأكيد طلب '.$order->code.' — الإجمالي '.\App\Support\Money::number($order->total_cents).' ج.م.، العربون '.\App\Support\Money::number($order->paid_cents).'، والباقي '.\App\Support\Money::number($order->balance_cents); @endphp
+    <div class="flex flex-wrap gap-2">
+        <a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="{{ $order->whatsapp_url.'?text='.rawurlencode($message) }}"><i data-lucide="send"></i>رسالة التأكيد</a>
+        @if($order->aramex_code)<a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="{{ $order->whatsapp_url.'?text='.rawurlencode('كود أراميكس لطلبك '.$order->code.': '.$order->aramex_code) }}"><i data-lucide="truck"></i>رسالة الشحن</a>@endif
+    </div>
+</x-ui.panel>
+
+@push('modals')
+    @can('orders.payments')
+        <x-ui.modal id="order-payment" title="تسجيل دفعة" :description="'المتبقي على العميل: '.\App\Support\Money::number($order->balance_cents, true).' ج.م'" icon="wallet" tone="success" size="sm" :action="route('admin.orders.payment', $order)" submit="حفظ الدفعة">
+            <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
+            <div class="form-grid form-grid--1">
+                <x-ui.money-input name="amount" label="المبلغ" :value="$order->balance_cents > 0 ? \App\Support\Money::number($order->balance_cents) : ''" />
+                <x-ui.account-select name="account_id" label="اتحوّل على" required />
+                <x-ui.input type="date" name="occurred_on" label="التاريخ" :value="\App\Support\CairoDate::today()" required />
+            </div>
+        </x-ui.modal>
+    @endcan
+    @can('transactions.reverse')
+        <x-ui.modal id="order-payment-reverse" title="عكس أو نقل دفعة" description="لو اخترت حساب جديد، الدفعة بتتنقل له بنفس المبلغ." icon="undo-2" tone="warning" size="sm" :action="route('admin.orders.payment.reverse', [$order, 0])" submit="تأكيد">
+            <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
+            <div class="form-grid form-grid--1">
+                <x-ui.input name="reason" label="السبب" required maxlength="3000" />
+                <x-ui.account-select name="account_id" label="انقلها لحساب (اختياري)" placeholder="بدون — عكس فقط" />
+            </div>
+        </x-ui.modal>
+    @endcan
+    @can('orders.status')
+        <x-ui.modal id="order-status" title="تغيير الحالة" icon="list-checks" size="sm" :action="route('admin.orders.status', $order)" submit="تأكيد" confirm="تأكيد الحالة وآثارها المالية والمخزنية؟">
+            <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
+            <input type="hidden" name="status" value="ready">
+            <div class="form-grid form-grid--1">
+                <x-ui.input type="date" name="occurred_on" label="التاريخ" :value="\App\Support\CairoDate::today()" required />
+                <div data-depends="status" data-depends-value="delivered,cancelled">
+                    <x-ui.account-select name="account_id" label="حساب التحصيل أو رد العربون" :with-courier="true" placeholder="حسب طريقة التسليم" hint="عند التسليم: سيبه فاضي لأراميكس أو عهدة الموظف." />
+                </div>
+                <div data-depends="status" data-depends-value="cancelled">
+                    <x-ui.select name="deposit" label="العربون" :options="['refund' => 'يترد للعميل', 'forfeit' => 'غير مسترد (إيراد)']" value="refund" />
+                </div>
+                <div data-depends="status" data-depends-value="cancelled,revert">
+                    <x-ui.input name="reason" label="السبب" maxlength="3000" />
+                </div>
+            </div>
+        </x-ui.modal>
+    @endcan
+@endpush

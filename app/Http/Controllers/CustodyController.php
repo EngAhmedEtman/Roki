@@ -44,9 +44,22 @@ class CustodyController extends Controller
         $accountIds = $employees->pluck('account.id')->filter();
         $locationIds = $employees->pluck('stockLocation.id')->filter();
         $counts = CustodyCount::with(['account', 'location'])->where(fn ($q) => $q->whereIn('account_id', $accountIds)->orWhereIn('stock_location_id', $locationIds))->latest('id')->paginate(30);
-        $remittances = CustodyRemittance::with(['fromAccount', 'toAccount'])->whereIn('from_account_id', $accountIds)->latest('id')->get();
+        $remittances = CustodyRemittance::with(['fromAccount', 'toAccount'])->whereIn('from_account_id', $accountIds)->latest('id')->limit(30)->get();
+        $stock = \App\Models\StockMovement::whereIn('stock_location_id', $locationIds)->selectRaw('stock_location_id, product_id, SUM(quantity) as qty')->groupBy('stock_location_id', 'product_id')->havingRaw('SUM(quantity) <> 0')->get()
+            ->groupBy('stock_location_id')->map(fn ($rows) => $rows->pluck('qty', 'product_id')->map(fn ($v) => (int) $v));
+        $orders = \App\Models\CustomerOrder::whereIn('delivery_employee_id', $employees->pluck('id'))->whereNotIn('status', ['completed', 'cancelled', 'delivered'])->latest('id')->get()->groupBy('delivery_employee_id');
+        $transactions = $own && $employees->first()?->account
+            ? LedgerTransaction::with(['fromAccount', 'toAccount', 'category'])->where(fn ($q) => $q->where('from_account_id', $employees->first()->account->id)->orWhere('to_account_id', $employees->first()->account->id))->latest('occurred_on')->latest('id')->limit(50)->get()
+            : collect();
 
-        return view('admin.custody.index', compact('employees', 'own', 'counts', 'remittances', 'balances', 'inventory'));
+        return view('admin.custody.index', [
+            'employees' => $employees, 'own' => $own, 'counts' => $counts, 'remittances' => $remittances,
+            'accountBalances' => $balances->allBalances(), 'stock' => $stock, 'orders' => $orders, 'transactions' => $transactions,
+            'products' => \App\Models\Product::where('track_stock', true)->orderBy('name')->get()->keyBy('id'),
+            'allProducts' => \App\Models\Product::pluck('name', 'id'),
+            'expenseCategories' => LedgerCategory::whereIn('key', ['transport', 'shipping', 'expense_other'])->pluck('name', 'id'),
+            'receiveAccounts' => Account::where('is_active', true)->whereNotIn('type', ['courier', 'custody'])->orderBy('sort_order')->pluck('name', 'id'),
+        ]);
     }
 
     public function count(Request $r, CustodyService $s)

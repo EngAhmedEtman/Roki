@@ -6,6 +6,7 @@ use App\Models\Account;
 use App\Models\CustomerOrder;
 use App\Models\LedgerTransaction;
 use App\Models\Partner;
+use App\Models\Product;
 use App\Models\StockMovement;
 
 class LedgerVerifier
@@ -41,7 +42,8 @@ class LedgerVerifier
                 $errors[] = 'تحويل غير متوازن: '.$r->id;
             }
         }
-        foreach (StockMovement::selectRaw('product_id, stock_location_id, SUM(quantity) AS qty')->groupBy('product_id', 'stock_location_id')->having('qty', '<', 0)->get() as $r) {
+        $stocked = Product::where('track_stock', true)->select('id');
+        foreach (StockMovement::whereIn('product_id', $stocked)->selectRaw('product_id, stock_location_id, SUM(quantity) AS qty')->groupBy('product_id', 'stock_location_id')->having('qty', '<', 0)->get() as $r) {
             $errors[] = 'مخزون سالب: '.$r->product_id.' / '.$r->stock_location_id;
         }
         if (Partner::where('is_active', true)->exists() && (int) Partner::where('is_active', true)->sum('share_bp') !== 10000) {

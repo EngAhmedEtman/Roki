@@ -1,12 +1,10 @@
 @extends('layouts.admin')
 
+@section('title', 'الإعدادات')
 @section('content')
-<div class="mb-8">
-    <h1 class="text-2xl font-bold text-slate-800">الإعدادات</h1>
-    <p class="text-slate-500">إعدادات الموقع والتواصل</p>
-</div>
+<x-ui.page-header title="الإعدادات" description="إعدادات الموقع والتواصل والأسعار والتشغيل." />
 
-<div class="bg-white rounded-xl shadow-sm border border-slate-100 p-6 max-w-4xl">
+<div class="panel panel__body max-w-4xl legacy-form">
     <form action="{{ route('admin.settings.update') }}" method="POST" enctype="multipart/form-data">
         @csrf
         @method('PUT')
@@ -96,7 +94,7 @@
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
             @foreach(\App\Support\FavorPricing::COMPONENTS as $component => $label)
                 @continue($component === 'card')
-                @php($priceKey = 'pricing_'.$component)
+                @php $priceKey = 'pricing_'.$component; @endphp
                 <div>
                     <label for="{{ $priceKey }}" class="block text-sm font-bold text-slate-700 mb-1.5">{{ $label }} / قطعة</label>
                     <input id="{{ $priceKey }}" type="number" name="{{ $priceKey }}" value="{{ \App\Support\Money::trim(old($priceKey, $settings[$priceKey] ?? '')) }}" min="0" max="100000" step="0.01" inputmode="decimal" dir="ltr" placeholder="لم يحدد بعد"
@@ -162,7 +160,7 @@
         </div>
 
         <div class="flex justify-end pt-4 border-t border-slate-100">
-            <button type="submit" class="bg-orange-500 text-white px-8 py-3 rounded-lg font-bold hover:bg-orange-600 transition flex items-center gap-2">
+            <button type="submit" class="btn btn-primary">
                 <i data-lucide="save" class="w-4 h-4"></i>
                 حفظ الإعدادات
             </button>

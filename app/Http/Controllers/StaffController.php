@@ -18,7 +18,12 @@ class StaffController extends Controller
 {
     public function users()
     {
-        return view('admin.staff.users', ['users' => User::with('role')->orderBy('name')->get(), 'roles' => Role::all()]);
+        return view('admin.staff.users', [
+            'users' => User::with('role')->orderByDesc('is_active')->orderBy('name')->get(),
+            'roles' => Role::all(),
+            'employees' => Employee::orderBy('name')->get(['id', 'name', 'user_id']),
+            'partners' => Partner::orderBy('id')->get(['id', 'name', 'user_id']),
+        ]);
     }
 
     public function saveUser(Request $request, ?User $user = null)
@@ -42,7 +47,9 @@ class StaffController extends Controller
                     $model::where('user_id', $user->id)->update(['user_id' => null]);
                     if ($data[$field]) {
                         $linked = $model::findOrFail($data[$field]);
-                        abort_if($linked->user_id && $linked->user_id !== $user->id, 422, 'المستخدم مرتبط بالفعل.');
+                        if ($linked->user_id && $linked->user_id !== $user->id) {
+                            throw ValidationException::withMessages([$field => 'الحساب ده مربوط بمستخدم تاني بالفعل.']);
+                        }
                         $linked->update(['user_id' => $user->id]);
                     }
                 }
@@ -81,7 +88,11 @@ class StaffController extends Controller
             }
         }
 
-        return view('admin.staff.activity', ['logs' => $query->paginate(40)->withQueryString()]);
+        return view('admin.staff.activity', [
+            'logs' => $query->paginate(40)->withQueryString(),
+            'users' => User::orderBy('name')->pluck('name', 'id'),
+            'actions' => ActivityLog::query()->distinct()->orderBy('action')->pluck('action', 'action'),
+        ]);
     }
 
     public function search(Request $request)

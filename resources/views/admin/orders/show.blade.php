@@ -1,13 +1,19 @@
 @extends('layouts.admin')
-@section('breadcrumbs')<a href="{{ route('admin.orders.index') }}">الطلبات</a><span> / {{ $order->code }}</span>@endsection
+@section('title', $order->code.' — '.$order->customer_name)
 @section('content')
 @php
     $activeFiles = $order->attachments->whereNull('deleted_at');
     $pdfs = $activeFiles->where('kind', 'pdf');
     $images = $activeFiles->where('kind', 'image');
+    $statusTones = ['new' => 'info', 'preparing' => 'warning', 'approval' => 'violet', 'production' => 'warning', 'ready' => 'primary', 'shipped' => 'info', 'delivered' => 'success', 'completed' => 'success', 'cancelled' => 'danger'];
 @endphp
-<div class="orders-page orders-compact">
-    <header class="orders-heading"><div><h1>{{ $order->code }} — {{ $order->customer_name }}</h1><p><span class="order-status status-{{ $order->status }}">{{ \App\Models\CustomerOrder::STATUSES[$order->status] }}</span> {{ $order->created_at->timezone('Africa/Cairo')->format('d/m/Y h:i A') }}</p></div><div class="orders-actions"><a href="{{ route('admin.orders.edit', $order) }}" class="orders-button primary">تعديل الطلب</a><a href="{{ route('admin.orders.index') }}" class="orders-button">كل الطلبات</a></div></header>
+<x-ui.page-header :title="$order->code.' — '.$order->customer_name" :description="'اتسجل '.$order->created_at->timezone('Africa/Cairo')->format('d/m/Y h:i A')" :back="route('admin.orders.index')" :crumbs="['الطلبات' => route('admin.orders.index'), $order->code => null]">
+    <x-ui.badge :tone="$statusTones[$order->status] ?? 'neutral'">{{ \App\Models\CustomerOrder::STATUSES[$order->status] }}</x-ui.badge>
+    <x-ui.badge :tone="$order->balance_cents > 0 ? 'warning' : 'success'">{{ \App\Models\CustomerOrder::PAYMENT_STATUSES[$order->payment_status] ?? $order->payment_status }}</x-ui.badge>
+    @can('orders.edit')<a href="{{ route('admin.orders.edit', $order) }}" class="btn btn-primary"><i data-lucide="pencil"></i>تعديل الطلب</a>@endcan
+</x-ui.page-header>
+<div class="grid grid-sidebar">
+<div class="orders-page orders-compact" style="max-width:none; margin:0">
     <section class="orders-panel"><h2>العميل والتوصيل</h2><dl class="order-details order-customer-details">
         <div><dt>العميل</dt><dd>{{ $order->customer_name }}</dd></div><div><dt>التليفون</dt><dd><a href="{{ $order->whatsapp_url }}" target="_blank" rel="noopener noreferrer" dir="ltr">{{ $order->phone }}</a></dd></div><div><dt>رقم آخر</dt><dd dir="ltr">{{ $order->alternate_phone ?: '—' }}</dd></div><div><dt>أراميكس</dt><dd>{{ $order->aramex_code ?: 'لم يُحدد' }}</dd></div><div class="span-2"><dt>العنوان</dt><dd class="preserve-lines">{{ $order->address }}</dd></div><div><dt>التسليم</dt><dd>{{ $order->delivery_date?->format('d/m/Y') ?? 'لم يُحدد' }}</dd></div>
     </dl></section>
@@ -39,8 +45,11 @@
     @if($images->isNotEmpty())<section class="orders-panel"><details class="order-image-history"><summary>صور البنود وروابطها <span class="order-count">{{ $images->count() }}</span></summary><div class="order-image-files">@foreach($images as $file)<article class="order-print-file"><a href="{{ route('admin.orders.files.preview', [$order, $file]) }}" target="_blank" rel="noopener noreferrer"><img class="order-file-thumb" src="{{ route('admin.orders.files.preview', [$order, $file]) }}" alt="{{ $file->name }}" loading="lazy"></a><div class="order-pdf-name">{{ $file->name }}<small>{{ $order->items->firstWhere('id', $file->customer_order_item_id)?->title ?? 'صورة محفوظة من تعديل سابق' }}</small></div>@include('admin.orders.file-actions')</article>@endforeach</div></details></section>@endif
     @if($order->attachments->whereNotNull('deleted_at')->isNotEmpty())<section class="orders-panel"><details class="order-history"><summary>ملفات مؤرشفة — يمكن استرجاعها</summary>@foreach($order->attachments->whereNotNull('deleted_at') as $file)<div class="orders-section-heading"><span>{{ $file->name }}</span><form method="POST" action="{{ route('admin.orders.files.restore', [$order, $file->id]) }}">@csrf<button class="orders-button">استرجاع الملف</button></form></div>@endforeach</details></section>@endif
     <section class="orders-panel"><h2>سجل التعديلات</h2>@foreach($order->revisions as $revision)<details class="order-history"><summary>نسخة {{ $revision->version }} · {{ $revision->action }} · {{ $revision->created_at->timezone('Africa/Cairo')->format('d/m/Y h:i A') }} · {{ $revision->user?->name ?? 'مستخدم سابق' }}</summary><div class="order-history-data"><p>{{ $revision->snapshot['customer_name'] }} · <bdi>{{ $revision->snapshot['phone'] }}</bdi> · <bdi>{{ $revision->snapshot['alternate_phone'] ?? '' }}</bdi></p><p class="preserve-lines">{{ $revision->snapshot['address'] }}</p><p>أراميكس: {{ $revision->snapshot['aramex_code'] ?: '—' }} · الحالة: {{ \App\Models\CustomerOrder::STATUSES[$revision->snapshot['status']] }} · التسليم: {{ $revision->snapshot['delivery_date'] ?? '—' }}</p>@foreach($revision->snapshot['items'] as $item)<p>{{ $item['title'] }} — {{ $item['quantity'] }} × {{ \App\Models\CustomerOrder::money((int) $item['unit_price_cents']) }} @if($item['notes']) · {{ $item['notes'] }} @endif</p>@endforeach<p>الإجمالي: {{ \App\Models\CustomerOrder::money((int) $revision->snapshot['total_cents']) }} · المدفوع: {{ \App\Models\CustomerOrder::money((int) $revision->snapshot['paid_cents']) }} · خصم: {{ \App\Models\CustomerOrder::money((int) $revision->snapshot['discount_cents']) }} · شحن: {{ \App\Models\CustomerOrder::money((int) $revision->snapshot['shipping_cents']) }}</p><p class="preserve-lines">{{ $revision->snapshot['notes'] }}</p></div></details>@endforeach</section>
-    <form method="POST" action="{{ route('admin.orders.destroy', $order) }}" class="order-archive-form">@csrf @method('DELETE')<button type="submit" class="orders-button">أرشفة الطلب</button></form>
+    @can('orders.archive')<form method="POST" action="{{ route('admin.orders.destroy', $order) }}" class="order-archive-form" data-confirm="أرشفة الطلب؟ تقدر تسترجعه بعدين.">@csrf @method('DELETE')<button type="submit" class="btn btn-ghost btn-sm text-danger"><i data-lucide="archive"></i>أرشفة الطلب</button></form>@endcan
 </div>
+<div class="stack">
 @include('admin.orders.finance')
+</div>
+</div>
 @endsection
 @push('scripts')@vite('resources/js/orders.js')@endpush

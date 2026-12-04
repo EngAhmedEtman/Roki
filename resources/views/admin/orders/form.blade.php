@@ -1,8 +1,10 @@
 @extends('layouts.admin')
+@section('title', $order->exists ? 'تعديل '.$order->code : 'طلب جديد')
 @section('breadcrumbs')<a href="{{ route('admin.orders.index') }}">الطلبات</a><span> / {{ $order->exists ? $order->code : 'طلب جديد' }}</span>@endsection
 @section('content')
 @php
-    $rows = old('items', $order->exists ? $order->items->map(fn ($item) => ['id' => $item->id, 'kind' => $item->kind, 'product_id' => $item->product_id, 'design_id' => $item->design_id, 'title' => $item->title, 'quantity' => $item->quantity, 'unit_price' => \App\Support\Money::number($item->unit_price_cents), 'notes' => $item->notes])->all() : [['quantity' => 50]]);
+    $rows = old('items', $order->exists ? $order->items->map(fn ($item) => ['id' => $item->id, 'kind' => $item->kind, 'product_id' => $item->product_id, 'design_id' => $item->design_id, 'title' => $item->title, 'quantity' => $item->quantity, 'unit_price' => \App\Support\Money::number($item->unit_price_cents), 'unit_cost' => $item->isPrinted() && $item->unit_cost_cents !== null ? \App\Support\Money::number($item->unit_cost_cents) : '', 'notes' => $item->notes])->all() : [['quantity' => 50]]);
+    $products = \App\Models\Product::where('is_active', true)->orderBy('name')->get();
     $pdfs = $order->attachments->where('kind', 'pdf');
 @endphp
 <div class="orders-page orders-compact">
@@ -17,9 +19,9 @@
             <label>كود أراميكس — اختياري<input name="aramex_code" value="{{ old('aramex_code', $order->aramex_code) }}" maxlength="100" dir="ltr"></label>
             <label class="span-2">العنوان التفصيلي<textarea name="address" rows="2" maxlength="3000" required placeholder="المحافظة، المنطقة، الشارع، العقار والشقة">{{ old('address', $order->address) }}</textarea></label>
         </div></section>
-        <section class="orders-panel order-designs-panel"><div class="orders-section-heading"><div><h2>تفاصيل الطلب</h2><p>أضف تصميم أو منتج تاني، وحدد كمية وسعر كل بند. صورة المنتج اختيارية.</p></div></div>
+        <section class="orders-panel order-designs-panel"><div class="orders-section-heading"><div><h2>تفاصيل الطلب</h2><p>كروت واستيكرات للطباعة، أو منتجات (شوكولاتة، تغليف…). حدد كمية وسعر كل بند.</p></div></div>
             <div id="order-item-list">@foreach($rows as $index => $row)@include('admin.orders.item-row', compact('index', 'row'))@endforeach</div>
-            <div class="order-add-buttons"><button class="orders-button order-add-design" type="button" id="add-order-item" data-add-order-kind="design">+ إضافة تصميم</button><button class="orders-button order-add-design" type="button" id="add-order-product" data-add-order-kind="product">+ إضافة منتج آخر</button></div>
+            <div class="order-add-buttons"><button class="orders-button order-add-design" type="button" id="add-order-item" data-add-order-kind="design">+ كارت / استيكر</button><button class="orders-button order-add-design" type="button" id="add-order-product" data-add-order-kind="product">+ إضافة منتج آخر</button></div>
             <datalist id="order-product-names"><option value="شوكولاتة"><option value="فيونكة"><option value="سبحة"><option value="استيكر"><option value="تغليف"></datalist>
         </section>
         <section class="orders-panel"><div class="orders-section-heading"><div><h2>ملفات PDF للطباعة</h2><p>ملفات الطلب كاملة، مستقلة عن صور التصاميم.</p></div><label class="orders-button order-upload-pdfs">+ إرفاق ملفات PDF<input id="order-pdfs" name="pdfs[]" type="file" accept="application/pdf,.pdf" multiple></label></div>

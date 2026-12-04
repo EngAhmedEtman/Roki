@@ -16,6 +16,7 @@ use App\Support\Money;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 
 class OrderFinanceController extends Controller
 {
@@ -55,7 +56,9 @@ class OrderFinanceController extends Controller
 
     private function prepare(CustomerOrder $order, string $status, string $date): void
     {
-        abort_if($order->delivered_on || $order->cancelled_at, 422, 'اعكس التسليم أولًا.');
+        if ($order->delivered_on || $order->cancelled_at) {
+            throw ValidationException::withMessages(['status' => 'الطلب متسلم أو ملغي — اعكس التسليم الأول.']);
+        }
         app(InventoryService::class)->deductForOrder($order, $date);
         $order->update(['status' => $status]);
     }
@@ -70,7 +73,9 @@ class OrderFinanceController extends Controller
     {
         $d = $r->validate(['reason' => 'required|string|max:3000', 'account_id' => 'nullable|exists:accounts,id', 'idempotency_key' => 'required|uuid']);
         abort_unless($transaction->customer_order_id === $order->id && $transaction->type === 'order_payment', 404);
-        abort_if($order->delivered_on || $order->cancelled_at, 422, 'اعكس التسليم أولًا.');
+        if ($order->delivered_on || $order->cancelled_at) {
+            throw ValidationException::withMessages(['reason' => 'الطلب متسلم أو ملغي — اعكس التسليم الأول.']);
+        }
         DB::transaction(function () use ($r, $d, $order, $transaction, $s) {
             $s->assertMutable($order);
             app(LedgerService::class)->reverse($transaction, $d['reason']);

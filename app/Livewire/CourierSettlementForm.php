@@ -14,7 +14,7 @@ class CourierSettlementForm extends Component
 {
     public array $selected = [];
 
-    public string $received = '0';
+    public string $received = '';
 
     public string $account = '';
 
@@ -47,11 +47,11 @@ class CourierSettlementForm extends Component
         $orders = CustomerOrder::withTrashed()->where('payment_status', 'with_courier')->withSum(['transactions as receivable' => fn ($q) => $q->effective()->where('type', 'courier_receivable')], 'amount_cents')->orderBy('delivered_on')->get();
         $expected = (int) $orders->whereIn('id', $this->selected)->sum('receivable');
         try {
-            $received = Money::parse($this->received);
+            $receivedCents = Money::parse($this->received);
         } catch (\Throwable) {
-            $received = 0;
+            $receivedCents = 0;
         }
 
-        return view('livewire.courier-settlement-form', compact('orders', 'expected', 'received'));
+        return view('livewire.courier-settlement-form', compact('orders', 'expected', 'receivedCents'));
     }
 }

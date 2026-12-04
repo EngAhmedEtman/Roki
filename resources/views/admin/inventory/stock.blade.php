@@ -1,3 +1,19 @@
 @extends('layouts.admin')
-@section('content')<x-ui.page-header title="حركة المخزون والجرد" />@can('inventory.transfer')<x-ui.modal title="تحويل مخزون"><form method="post" action="{{ route('admin.stock.transfer') }}">@csrf<input type="hidden" name="idempotency_key" value="{{ \Illuminate\Support\Str::uuid() }}"><div class="ui-form">@foreach(['from'=>'من مخزن','to'=>'إلى مخزن'] as $key=>$label)<label>{{ $label }}<select name="{{ $key }}">@foreach(\App\Models\StockLocation::where('is_active',true)->get() as $l)<option value="{{ $l->id }}">{{ $l->name }}</option>@endforeach</select></label>@endforeach<label>التاريخ<input name="occurred_on" type="date" value="{{ \App\Support\CairoDate::today() }}" required></label><label>السبب<input name="reason" required></label></div>@include('admin.inventory.items-form')<button class="ui-button">تحويل</button></form></x-ui.modal>@endcan
-@can('inventory.adjust')<x-ui.modal title="جرد وتسوية"><form method="post" action="{{ route('admin.stock.adjust') }}">@csrf<input type="hidden" name="idempotency_key" value="{{ \Illuminate\Support\Str::uuid() }}"><div class="ui-form"><label>المخزن<select name="stock_location_id">@foreach(\App\Models\StockLocation::where('is_active',true)->get() as $l)<option value="{{ $l->id }}">{{ $l->name }}</option>@endforeach</select></label><label>التاريخ<input type="date" name="occurred_on" value="{{ \App\Support\CairoDate::today() }}" required></label><label>السبب<input name="reason" required></label></div><div class="ui-form">@foreach(\App\Models\Product::where('track_stock',true)->where('is_active',true)->get() as $p)<label>{{ $p->name }}<input type="number" name="counts[{{ $p->id }}]" min="0" placeholder="اتركه فارغًا بدون تغيير"></label>@endforeach</div><button class="ui-button">تسجيل الفروقات</button></form></x-ui.modal>@endcan @include('admin.inventory.movements'){{ $movements->links() }}@endsection
+@section('title', 'حركة المخزون')
+@section('content')
+    <x-ui.page-header title="حركة المخزون" description="كل دخول وخروج للأصناف: شراء، صرف لطلبات، تحويل بين المخازن وجرد.">
+        @can('inventory.adjust')<a class="btn btn-outline" href="{{ route('admin.stock.count') }}"><i data-lucide="clipboard-check"></i>جرد</a>@endcan
+        @can('inventory.transfer')<a class="btn btn-primary" href="{{ route('admin.stock.transfer.create') }}"><i data-lucide="arrow-left-right"></i>تحويل مخزون</a>@endcan
+    </x-ui.page-header>
+
+    <x-ui.filters>
+        <x-ui.date-range :from="request('from', '')" :to="request('to', '')" />
+        <x-ui.select name="product_id" label="الصنف" :options="$products" :value="request('product_id')" placeholder="الكل" />
+        <x-ui.select name="stock_location_id" label="المخزن" :options="$locations" :value="request('stock_location_id')" placeholder="الكل" />
+        <x-ui.select name="type" label="نوع الحركة" :options="trans('inventory.types')" :value="request('type')" placeholder="الكل" />
+    </x-ui.filters>
+
+    <x-ui.panel title="الحركات" flush>
+        @include('admin.inventory.movements')
+    </x-ui.panel>
+@endsection
