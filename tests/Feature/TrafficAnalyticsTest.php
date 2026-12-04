@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Analytics;
 use App\Models\Design;
+use App\Models\Role;
 use App\Models\User;
 use App\Repositories\AnalyticsRepository;
 use App\Support\StorefrontVisitor;
@@ -111,14 +112,14 @@ class TrafficAnalyticsTest extends TestCase
     public function test_dashboard_filters_render_real_counts_and_are_private_and_admin_only(): void
     {
         $this->get('/admin')->assertRedirect('/login');
-        $this->actingAs(User::factory()->create(['is_admin' => false, 'is_active' => true]))->get('/admin')->assertForbidden();
-        $this->actingAs(User::factory()->create(['is_admin' => true, 'is_active' => true]));
+        $this->actingAs(User::factory()->create(['role_id' => null, 'is_active' => true]))->get('/admin')->assertForbidden();
+        $this->actingAs(User::factory()->create(['role_id' => Role::where('key', 'owner')->value('id'), 'is_active' => true]));
         foreach (['today', '7d', '30d', 'all'] as $period) {
-            $response = $this->get('/admin?period='.$period)->assertOk()->assertSee('فتحوا حاسبة الأسعار')->assertSee('ضغطوا على واتساب')
+            $response = $this->get('/admin/analytics?period='.$period)->assertOk()->assertSee('فتحوا حاسبة الأسعار')->assertSee('ضغطوا على واتساب')
                 ->assertViewHas('traffic', fn ($traffic) => $traffic['period'] === $period && $traffic['visitors'] === 0);
             $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
         }
-        $this->getJson('/admin?period=unknown')->assertUnprocessable();
+        $this->getJson('/admin/analytics?period=unknown')->assertUnprocessable();
     }
 
     private function record(string $event, ?string $visitor, string $session, string $at, ?string $source = null): void

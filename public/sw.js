@@ -1,0 +1,4 @@
+const CACHE='roki-static-v1';
+self.addEventListener('install',()=>self.skipWaiting());
+self.addEventListener('activate',event=>event.waitUntil((async()=>{for(const key of await caches.keys()){if(key.startsWith('roki-static-')&&key!==CACHE)await caches.delete(key);}await self.clients.claim();})()));
+self.addEventListener('fetch',event=>{const u=new URL(event.request.url);if(event.request.method!=='GET'||u.origin!==self.location.origin||!/^\/build\/assets\/.+\.(css|js|woff2?|ttf)$/.test(u.pathname))return;event.respondWith((async()=>{const cache=await caches.open(CACHE);const saved=await cache.match(event.request);if(saved)return saved;const response=await fetch(event.request);if(response.ok&&!/no-store|private/.test(response.headers.get('cache-control')||''))await cache.put(event.request,response.clone());return response;})());});

@@ -9,7 +9,7 @@ class PrintProjectRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->isAdmin() && $this->user()?->isActive();
+        return (bool) $this->user()?->can('site.print_studio');
     }
 
     public function rules(): array

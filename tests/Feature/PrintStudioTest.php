@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Design;
 use App\Models\PrintAsset;
 use App\Models\PrintProject;
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -18,7 +19,7 @@ class PrintStudioTest extends TestCase
 
     private function loginAdmin(): void
     {
-        $this->actingAs(User::factory()->create(['is_admin' => true, 'is_active' => true]));
+        $this->actingAs(User::factory()->create(['role_id' => Role::where('key', 'owner')->value('id'), 'is_active' => true]));
         $this->withoutVite();
     }
 
@@ -110,7 +111,7 @@ class PrintStudioTest extends TestCase
         $this->assertNull($copy->client_name);
         $this->assertSame(PrintProject::find($id)->document, $copy->document);
         $this->assertSame('أحمد', PrintProject::find($id)->client_name);
-        $this->actingAs(User::factory()->create(['is_active' => true, 'is_admin' => false]))
+        $this->actingAs(User::factory()->create(['is_active' => true, 'role_id' => null]))
             ->get(route('admin.print-studio.index'))->assertForbidden();
     }
 }

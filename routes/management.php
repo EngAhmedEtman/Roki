@@ -1,0 +1,71 @@
+<?php
+
+use App\Http\Controllers\CustodyController;
+use App\Http\Controllers\FinanceController as F;
+use App\Http\Controllers\InventoryController;
+use App\Http\Controllers\OrderFinanceController;
+use App\Http\Controllers\ReportController;
+use App\Http\Controllers\SetupController;
+use Illuminate\Support\Facades\Route;
+
+Route::middleware(['auth', 'active', 'staff'])->prefix('admin')->name('admin.')->group(function () {
+    Route::get('treasury', [F::class, 'treasury'])->middleware('can:accounts.view')->name('treasury');
+    Route::get('accounts/{account}', [F::class, 'account'])->middleware('can:accounts.view')->name('accounts.show');
+    Route::post('accounts', [F::class, 'saveAccount'])->middleware('can:accounts.manage')->name('accounts.store');
+    Route::post('accounts/{account}', [F::class, 'saveAccount'])->middleware('can:accounts.manage')->name('accounts.update');
+    Route::post('transactions/{transaction}/replace', [F::class, 'replace'])->middleware('can:transactions.reverse')->name('transactions.replace');
+    Route::post('finance/settings', [F::class, 'settings'])->middleware('can:settings.manage')->name('finance.settings');
+    Route::get('transactions', [F::class, 'transactions'])->middleware('can:transactions.view')->name('transactions');
+    Route::post('transactions/{transaction}/reverse', [F::class, 'reverse'])->middleware('can:transactions.reverse')->name('transactions.reverse');
+    Route::get('receipts/{transaction}', [F::class, 'receipt'])->middleware('can:transactions.view')->name('receipts');
+    Route::get('expenses', [F::class, 'entry'])->middleware('can:expenses.create')->name('expenses');
+    Route::get('income', [F::class, 'entry'])->middleware('can:income.create')->name('income');
+    Route::get('transfers', [F::class, 'entry'])->middleware('can:transfers.create')->name('transfers');
+    // The action checks the specific ability for the submitted transaction type.
+    Route::post('finance/record', [F::class, 'record'])->middleware('can:dashboard.view')->name('finance.record');
+    Route::post('categories', [F::class, 'categories'])->middleware('can:settings.manage')->name('categories.store');
+    Route::get('partners', [F::class, 'partners'])->middleware('can:partners.view')->name('partners');
+    Route::post('partners', [F::class, 'savePartners'])->middleware('can:partners.manage')->name('partners.store');
+    Route::get('employees', [F::class, 'employees'])->middleware('can:employees.view')->name('employees');
+    Route::post('employees', [F::class, 'saveEmployee'])->middleware('can:employees.manage')->name('employees.store');
+    Route::post('employees/{employee}', [F::class, 'saveEmployee'])->middleware('can:employees.manage')->name('employees.update');
+    Route::get('periods', [F::class, 'periods'])->middleware('can:periods.lock')->name('periods');
+    Route::post('periods', [F::class, 'period'])->middleware('can:periods.lock')->name('periods.store');
+    Route::post('orders/{order}/payments', [OrderFinanceController::class, 'payment'])->middleware('can:orders.payments')->name('orders.payment');
+    Route::post('orders/{order}/payments/{transaction}/reverse', [OrderFinanceController::class, 'reversePayment'])->middleware('can:transactions.reverse')->name('orders.payment.reverse');
+    Route::post('orders/{order}/status', [OrderFinanceController::class, 'status'])->middleware('can:orders.status')->name('orders.status');
+    Route::get('courier', [OrderFinanceController::class, 'courier'])->middleware('can:courier.view')->name('courier');
+    Route::post('courier/settle', [OrderFinanceController::class, 'settle'])->middleware('can:courier.settle')->name('courier.settle');
+    Route::post('courier/{settlement}/reverse', [OrderFinanceController::class, 'reverseSettlement'])->middleware('can:courier.reverse')->name('courier.reverse');
+    Route::get('customers', [OrderFinanceController::class, 'customers'])->middleware('can:customers.view')->name('customers');
+    Route::get('customers/lookup', [OrderFinanceController::class, 'lookup'])->middleware('can:customers.view')->name('customers.lookup');
+    Route::get('customers/{customer}', [OrderFinanceController::class, 'customer'])->middleware('can:customers.view')->name('customers.show');
+    Route::get('products', [InventoryController::class, 'products'])->middleware('can:inventory.view')->name('products');
+    Route::get('products/{product}', [InventoryController::class, 'product'])->middleware('can:inventory.view')->name('products.show');
+    Route::post('products', [InventoryController::class, 'saveProduct'])->middleware('can:inventory.manage')->name('products.store');
+    Route::post('products/{product}', [InventoryController::class, 'saveProduct'])->middleware('can:inventory.manage')->name('products.update');
+    Route::post('product-categories', [InventoryController::class, 'category'])->middleware('can:inventory.manage')->name('products.categories');
+    Route::post('packaging', [InventoryController::class, 'template'])->middleware('can:inventory.manage')->name('packaging.store');
+    Route::get('purchases', [InventoryController::class, 'purchases'])->middleware('can:inventory.purchase')->name('purchases');
+    Route::post('purchases', [InventoryController::class, 'purchase'])->middleware('can:inventory.purchase')->name('purchases.store');
+    Route::get('stock', [InventoryController::class, 'stock'])->middleware('can:inventory.transfer')->name('stock');
+    Route::post('stock/transfer', [InventoryController::class, 'transfer'])->middleware('can:inventory.transfer')->name('stock.transfer');
+    Route::post('stock/adjust', [InventoryController::class, 'adjust'])->middleware('can:inventory.adjust')->name('stock.adjust');
+    Route::get('suppliers', [InventoryController::class, 'suppliers'])->middleware('can:suppliers.view')->name('suppliers');
+    Route::post('suppliers', [InventoryController::class, 'saveSupplier'])->middleware('can:inventory.manage')->name('suppliers.store');
+    Route::post('suppliers/{supplier}', [InventoryController::class, 'saveSupplier'])->middleware('can:inventory.manage')->name('suppliers.update');
+    Route::get('custody', [CustodyController::class, 'index'])->middleware('can:custody.manage')->name('custody');
+    Route::get('my-custody', [CustodyController::class, 'index'])->middleware('can:custody.own')->name('my-custody');
+    Route::post('custody/count', [CustodyController::class, 'count'])->middleware('can:dashboard.view')->name('custody.count');
+    Route::post('custody/{count}/approve', [CustodyController::class, 'approve'])->middleware('can:custody.approve')->name('custody.approve');
+    Route::post('my-custody/expense', [CustodyController::class, 'expense'])->middleware('can:custody.own')->name('custody.expense');
+    Route::post('my-custody/remit', [CustodyController::class, 'remit'])->middleware('can:custody.own')->name('custody.remit');
+    Route::post('custody/remittances/{remittance}/receive', [CustodyController::class, 'receive'])->middleware('can:custody.approve')->name('custody.receive');
+    foreach (ReportController::ABILITIES as $kind => $ability) {
+        Route::get('reports/'.$kind, [ReportController::class, 'show'])->middleware('can:'.$ability)->name('reports.'.$kind);
+    }
+    Route::get('reports/{kind}/export', [ReportController::class, 'export'])->middleware('can:reports.export')->name('reports.export');
+    Route::get('setup', [SetupController::class, 'show'])->middleware('can:users.manage')->name('setup');
+    Route::post('setup', [SetupController::class, 'save'])->middleware('can:users.manage')->name('setup.store');
+    Route::get('my-custody/receipts/{transaction}', [CustodyController::class, 'receipt'])->middleware('can:custody.own')->name('custody.receipt');
+});

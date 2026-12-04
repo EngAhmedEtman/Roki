@@ -30,6 +30,9 @@ tar -czf "$RELEASE_BACKUP/uploads.tar.gz" storage/app/public
 if [ -d storage/app/private/orders ]; then
     tar -czf "$RELEASE_BACKUP/order-files.tar.gz" storage/app/private/orders
 fi
+if [ -d storage/app/private/receipts ]; then
+    tar -czf "$RELEASE_BACKUP/receipts.tar.gz" storage/app/private/receipts
+fi
 if [ -d storage/app/private/print-studio ]; then
     tar -czf "$RELEASE_BACKUP/print-studio-assets.tar.gz" storage/app/private/print-studio
 fi
@@ -56,6 +59,8 @@ npm run build
 find public/build -type d -exec chmod 0755 {} +
 find public/build -type f -exec chmod 0644 {} +
 "$PHP_BIN" artisan migrate --force
+"$PHP_BIN" artisan roki:setup
+"$PHP_BIN" artisan roki:verify-ledger
 "$PHP_BIN" artisan optimize:clear
 "$PHP_BIN" artisan config:cache
 "$PHP_BIN" artisan route:cache

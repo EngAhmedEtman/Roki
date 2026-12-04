@@ -2,12 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Models\Account;
 use App\Models\CustomerOrder;
 use App\Models\Design;
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class CustomerOrdersTest extends TestCase
@@ -16,12 +19,12 @@ class CustomerOrdersTest extends TestCase
 
     private function admin(): void
     {
-        $this->actingAs(User::factory()->create(['is_active' => true, 'is_admin' => true]));
+        $this->actingAs(User::factory()->create(['is_active' => true, 'role_id' => Role::where('key', 'owner')->value('id')]));
     }
 
     private function payload(): array
     {
-        return ['customer_name' => 'عميل التجربة', 'phone' => '٠١٠ ١٢٣٤٥٦٧٨', 'alternate_phone' => '', 'address' => 'القاهرة، شارع الاختبار، عقار 1، شقة 2',
+        return ['idempotency_key' => (string) Str::uuid(), 'payment_account_id' => Account::firstOrCreate(['name' => 'نقدي التجربة', 'type' => 'cash'])->id, 'customer_name' => 'عميل التجربة', 'phone' => '٠١٠ ١٢٣٤٥٦٧٨', 'alternate_phone' => '', 'address' => 'القاهرة، شارع الاختبار، عقار 1، شقة 2',
             'aramex_code' => '', 'status' => 'new', 'discount' => '12.50', 'shipping' => '70', 'paid' => '200', 'notes' => 'تفاصيل مخصصة',
             'items' => [['title' => 'كارت أزرق', 'quantity' => 100, 'unit_price' => '7.50'], ['title' => 'كارت أخضر', 'quantity' => 50, 'unit_price' => '2.25']]];
     }
@@ -29,7 +32,7 @@ class CustomerOrdersTest extends TestCase
     public function test_orders_are_admin_only_and_totals_are_recalculated_with_exact_money_and_automatic_date(): void
     {
         $this->get('/admin/orders')->assertRedirect('/login');
-        $this->actingAs(User::factory()->create(['is_active' => true, 'is_admin' => false]))->get('/admin/orders')->assertForbidden();
+        $this->actingAs(User::factory()->create(['is_active' => true, 'role_id' => null]))->get('/admin/orders')->assertForbidden();
         $this->admin();
         $this->post('/admin/orders', $this->payload() + ['total_cents' => 1, 'created_at' => '1990-01-01'])->assertSessionHasNoErrors()->assertRedirect();
         $order = CustomerOrder::firstOrFail();

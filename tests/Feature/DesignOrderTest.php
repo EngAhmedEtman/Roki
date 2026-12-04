@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Design;
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -14,7 +15,7 @@ class DesignOrderTest extends TestCase
 
     private function admin(): void
     {
-        $this->actingAs(User::factory()->create(['is_admin' => true, 'is_active' => true]));
+        $this->actingAs(User::factory()->create(['role_id' => Role::where('key', 'owner')->value('id'), 'is_active' => true]));
     }
 
     private function version(): string
@@ -26,7 +27,7 @@ class DesignOrderTest extends TestCase
     {
         $this->get('/admin/designs/order')->assertRedirect('/login');
         $this->put('/admin/designs/order')->assertRedirect('/login');
-        $this->actingAs(User::factory()->create(['is_admin' => false, 'is_active' => true]));
+        $this->actingAs(User::factory()->create(['role_id' => null, 'is_active' => true]));
         $this->get('/admin/designs/order')->assertForbidden();
         $this->put('/admin/designs/order')->assertForbidden();
     }

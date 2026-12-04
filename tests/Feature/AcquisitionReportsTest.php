@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Analytics;
 use App\Models\AnalyticsVisit;
 use App\Models\Design;
+use App\Models\Role;
 use App\Models\User;
 use App\Repositories\AnalyticsRepository;
 use App\Support\StorefrontVisitor;
@@ -172,11 +173,11 @@ class AcquisitionReportsTest extends TestCase
         $this->browser();
         $visit = $this->visit(['utm_source' => 'facebook', 'utm_campaign' => '=1+1', 'utm_content' => '@SUM(A1)']);
         $this->event($visit, 'page_view');
-        $this->actingAs(User::factory()->create(['is_admin' => true, 'is_active' => true]));
+        $this->actingAs(User::factory()->create(['role_id' => Role::where('key', 'owner')->value('id'), 'is_active' => true]));
         $response = $this->get('/admin/analytics/campaigns.csv?period=today')->assertOk();
         $csv = $response->streamedContent();
         $this->assertStringContainsString("'=1+1", $csv);
         $this->assertStringContainsString("'@SUM(A1)", $csv);
-        $this->get('/admin?period=today')->assertOk()->assertSee('نتائج الحملات وجودة الزيارات')->assertSee('إعادة تحميل الصفحة')->assertSee('اعمل رابط تتبّع لإعلانك');
+        $this->get('/admin/analytics?period=today')->assertOk()->assertSee('نتائج الحملات وجودة الزيارات')->assertSee('إعادة تحميل الصفحة')->assertSee('اعمل رابط تتبّع لإعلانك');
     }
 }

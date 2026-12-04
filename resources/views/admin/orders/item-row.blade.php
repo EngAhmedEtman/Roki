@@ -16,6 +16,7 @@
     <div class="order-design-info">
         <strong data-item-number>{{ $product ? 'منتج' : 'التصميم' }}</strong>
         @if($product)
+            <label>منتج من المخزون<select data-field="product_id" name="items[{{ $index }}][product_id]"><option value="">منتج غير مسجل — بدون مخزون أو تكلفة</option>@foreach(\App\Models\Product::where('is_active',true)->get() as $p)<option value="{{ $p->id }}" data-price="{{ \App\Support\Money::number($p->sale_price_cents??0) }}" data-title="{{ $p->name }}" @selected(($row['product_id']??'')==$p->id)>{{ $p->name }} · {{ $p->unit }}</option>@endforeach</select></label>
             <label class="order-product-title">اسم المنتج<input data-field="title" name="items[{{ $index }}][title]" value="{{ $row['title'] ?? '' }}" list="order-product-names" maxlength="255" required placeholder="شوكولاتة، فيونكة، سبحة أو أي منتج"></label>
             <small data-image-name></small>
         @else
@@ -33,7 +34,7 @@
         </details>
     </div>
     <label>الكمية<input data-field="quantity" name="items[{{ $index }}][quantity]" value="{{ $row['quantity'] ?? 50 }}" type="number" min="1" max="1000000" step="1" required inputmode="numeric"></label>
-    <label>سعر القطعة<input data-field="unit_price" name="items[{{ $index }}][unit_price]" value="{{ $row['unit_price'] ?? '' }}" type="number" min="0" step="0.01" required placeholder="جنيه" inputmode="decimal"></label>
+    <label>سعر القطعة<input data-field="unit_price" name="items[{{ $index }}][unit_price]" value="{{ $row['unit_price'] ?? '' }}" type="text" data-money required placeholder="جنيه" inputmode="decimal"></label>
     <div class="order-line-amount"><span>الإجمالي</span><output data-line-total>—</output></div>
     <button type="button" class="order-remove-item" data-remove-item aria-label="إزالة هذا البند" title="إزالة البند">×</button>
 </article>

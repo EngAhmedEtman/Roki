@@ -1,4 +1,4 @@
-const formatter = new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 2 });
+const formatter = new Intl.NumberFormat('en-EG', { maximumFractionDigits: 2 });
 
 export function formatAmount(cents) {
     return formatter.format(cents / 100);

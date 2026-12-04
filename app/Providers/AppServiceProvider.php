@@ -2,8 +2,17 @@
 
 namespace App\Providers;
 
+use App\Http\Middleware\EnsureUserIsActive;
+use App\Http\Middleware\EnsureUserIsStaff;
+use App\Services\ActivityLogger;
+use Illuminate\Auth\Events\Failed;
+use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\Events\Logout;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
+use Livewire\Livewire;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -20,9 +29,30 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        \Livewire\Livewire::addPersistentMiddleware([
-            \App\Http\Middleware\EnsureUserIsAdmin::class,
-            \App\Http\Middleware\EnsureUserIsActive::class,
+        Gate::before(function ($user, $ability) {
+            if (! $user->isActive()) {
+                return false;
+            }
+            if ($user->role?->key === 'owner') {
+                return true;
+            }
+            if (in_array($ability, config('permissions.all'), true)) {
+                return in_array($ability, $user->role?->permissions ?? [], true);
+            }
+
+            return null;
+        });
+        foreach ([Login::class, Logout::class, Failed::class] as $event) {
+            Event::listen($event, function ($event) {
+                if ($event instanceof Login) {
+                    $event->user->forceFill(['last_login_at' => now()])->save();
+                }
+                ActivityLogger::log('auth.'.class_basename($event), $event->user, ['email' => $event->credentials['email'] ?? $event->user?->email]);
+            });
+        }
+        Livewire::addPersistentMiddleware([
+            EnsureUserIsStaff::class,
+            EnsureUserIsActive::class,
         ]);
         // Force HTTPS in production (handles reverse proxy / load balancer)
         if (app()->environment('production')) {
@@ -34,7 +64,7 @@ class AppServiceProvider extends ServiceProvider
         // instead of the APP_URL value (which may still be localhost).
         if (request()->getHost() !== 'localhost') {
             $scheme = request()->isSecure() ? 'https' : 'http';
-            URL::forceRootUrl($scheme . '://' . request()->getHttpHost());
+            URL::forceRootUrl($scheme.'://'.request()->getHttpHost());
         }
     }
 }

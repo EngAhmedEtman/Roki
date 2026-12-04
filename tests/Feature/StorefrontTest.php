@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Design;
+use App\Models\Role;
 use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -65,7 +66,7 @@ class StorefrontTest extends TestCase
 
     public function test_changing_contact_number_updates_all_order_links_and_pricing_and_later_batches(): void
     {
-        $this->actingAs(User::factory()->create(['is_active' => true, 'is_admin' => true]));
+        $this->actingAs(User::factory()->create(['is_active' => true, 'role_id' => Role::where('key', 'owner')->value('id')]));
         for ($i = 0; $i < 4; $i++) {
             Design::create(['title' => 'دعوة '.$i, 'is_active' => true]);
         }

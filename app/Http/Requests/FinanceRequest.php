@@ -16,7 +16,8 @@ class FinanceRequest extends FormRequest
     {
         foreach (['amount', 'fee', 'deduction'] as $field) {
             if ($this->has($field)) {
-                $this->merge([$field => Money::normalize((string) $this->input($field))]);
+                $value = $this->input($field);
+                $this->merge([$field => $value === null || trim((string) $value) === '' ? null : Money::normalize((string) $value)]);
             }
         }
     }

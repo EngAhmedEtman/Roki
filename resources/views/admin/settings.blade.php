@@ -169,6 +169,7 @@
         </div>
     </form>
 </div>
+@include('admin.finance.settings')
 @endsection
 
 @push('scripts')

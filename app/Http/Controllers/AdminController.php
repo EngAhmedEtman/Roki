@@ -2,7 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Account;
 use App\Services\DashboardService;
+use App\Services\Finance\BalanceService;
+use App\Services\Reports\AttentionService;
+use App\Services\Reports\ReportService;
+use App\Support\CairoDate;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -17,10 +22,29 @@ class AdminController extends Controller
 
     public function index(Request $request)
     {
+        $user = $request->user();
+        $data = ['attention' => app(AttentionService::class)->forUser($user)];
+        if ($user->can('dashboard.finance')) {
+            $data['accounts'] = Account::where('is_active', true)->get();
+            $data['balances'] = app(BalanceService::class)->allBalances();
+            $data['daily'] = app(ReportService::class)->daily(CairoDate::today());
+            if ($user->can('reports.profit')) {
+                $data['monthly'] = app(ReportService::class)->monthly(substr(CairoDate::today(), 0, 7));
+            }
+        } else {
+            $data['employee'] = $user->employee;
+            $data['ownBalance'] = $user->employee?->account ? app(BalanceService::class)->accountBalance($user->employee->account) : 0;
+        }
+
+        return response()->view('admin.dashboard', $data)->header('Cache-Control', 'private, no-store');
+    }
+
+    public function analytics(Request $request)
+    {
         $validated = $request->validate(['period' => ['sometimes', Rule::in(['today', '7d', '30d', 'all'])]]);
         $data = $this->dashboardService->getDashboardStats($validated['period'] ?? '7d');
 
-        return response()->view('admin.dashboard', $data)->header('Cache-Control', 'no-store, private');
+        return response()->view('admin.analytics', $data)->header('Cache-Control', 'no-store, private');
     }
 
     public function exportCampaigns(Request $request)

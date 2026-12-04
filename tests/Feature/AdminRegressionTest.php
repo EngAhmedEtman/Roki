@@ -3,8 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\ContactMessage;
+use App\Models\Design;
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class AdminRegressionTest extends TestCase
@@ -13,7 +17,7 @@ class AdminRegressionTest extends TestCase
 
     private function admin(): User
     {
-        return User::factory()->create(['is_active' => true, 'is_admin' => true]);
+        return User::factory()->create(['is_active' => true, 'role_id' => Role::where('key', 'owner')->value('id')]);
     }
 
     public function test_settings_accept_put_and_post_and_only_save_validated_keys(): void
@@ -43,19 +47,19 @@ class AdminRegressionTest extends TestCase
         foreach (['/admin', '/admin/settings', '/admin/designs', '/admin/messages', '/admin/designs/create'] as $path) {
             $this->get($path)->assertOk();
         }
-        $this->actingAs(User::factory()->create(['is_active' => true, 'is_admin' => false]))->get('/admin/settings')->assertForbidden();
+        $this->actingAs(User::factory()->create(['is_active' => true, 'role_id' => null]))->get('/admin/settings')->assertForbidden();
     }
 
     public function test_design_codes_and_image_uploads_work_when_creating_and_updating(): void
     {
-        \Illuminate\Support\Facades\Storage::fake('public');
+        Storage::fake('public');
         $this->actingAs($this->admin())->post('/admin/designs', [
             'title' => '2027', 'subtitle' => '1000', 'is_active' => '1',
-            'image' => \Illuminate\Http\UploadedFile::fake()->image('invitation.png', 900, 1200),
+            'image' => UploadedFile::fake()->image('invitation.png', 900, 1200),
         ])->assertSessionHasNoErrors()->assertRedirect(route('admin.designs.index'));
-        $design = \App\Models\Design::where('title', '2027')->firstOrFail();
+        $design = Design::where('title', '2027')->firstOrFail();
         $this->assertNotNull($design->media);
-        \Illuminate\Support\Facades\Storage::disk('public')->assertExists($design->media->path);
+        Storage::disk('public')->assertExists($design->media->path);
         $this->put('/admin/designs/'.$design->id, ['title' => '2028', 'is_active' => '1'])
             ->assertSessionHasNoErrors()->assertRedirect(route('admin.designs.index'));
         $this->assertSame('2028', $design->fresh()->title);

@@ -83,7 +83,7 @@ class OrderFinanceService
             $courier = $order->delivery_method === 'aramex';
             if ($remaining > 0) {
                 if ($courier) {
-                    $account = $order->courier_account_id ?? Setting::where('key', 'default_courier_account_id')->value('value') ?? Account::where('type', 'courier')->value('id');
+                    $account = $order->courier_account_id ?: (Setting::where('key', 'default_courier_account_id')->value('value') ?: Account::where('type', 'courier')->where('is_active', true)->value('id'));
                 } elseif ($order->delivery_method === 'employee') {
                     $account = Account::where('type', 'custody')->where('employee_id', $order->delivery_employee_id)->value('id');
                 }

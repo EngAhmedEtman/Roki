@@ -54,8 +54,11 @@ class BrandImageController extends Controller
         $disk = Storage::disk('public');
         $logoBytes = $logoPath && $disk->exists($logoPath) ? $disk->get($logoPath) : '';
         $isPreview = $variant === 'preview';
-        $width = $isPreview ? 1200 : 180;
-        $height = $isPreview ? 630 : 180;
+        $iconSize = match ($variant) {
+            'icon192' => 192, 'icon512' => 512, default => 180
+        };
+        $width = $isPreview ? 1200 : $iconSize;
+        $height = $isPreview ? 630 : $iconSize;
         $image = imagecreatetruecolor($width, $height);
         imagefill($image, 0, 0, imagecolorallocate($image, 255, 253, 249));
         $previewArtwork = $isPreview && is_file(public_path('images/social-preview.png'))
@@ -72,8 +75,8 @@ class BrandImageController extends Controller
 
         $logo = $logoBytes !== '' ? @imagecreatefromstring($logoBytes) : false;
         if ($logo !== false) {
-            $maxWidth = $isPreview ? 270 : 156;
-            $maxHeight = $isPreview ? 100 : 156;
+            $maxWidth = $isPreview ? 270 : (int) ($iconSize * 0.85);
+            $maxHeight = $isPreview ? 100 : (int) ($iconSize * 0.85);
             $scale = min($maxWidth / imagesx($logo), $maxHeight / imagesy($logo));
             $logoWidth = max(1, (int) round(imagesx($logo) * $scale));
             $logoHeight = max(1, (int) round(imagesy($logo) * $scale));

@@ -2,14 +2,14 @@
 @section('breadcrumbs')<a href="{{ route('admin.orders.index') }}">الطلبات</a><span> / {{ $order->exists ? $order->code : 'طلب جديد' }}</span>@endsection
 @section('content')
 @php
-    $rows = old('items', $order->exists ? $order->items->map(fn ($item) => ['id' => $item->id, 'kind' => $item->kind, 'design_id' => $item->design_id, 'title' => $item->title, 'quantity' => $item->quantity, 'unit_price' => \App\Support\Money::number($item->unit_price_cents), 'notes' => $item->notes])->all() : [['quantity' => 50]]);
+    $rows = old('items', $order->exists ? $order->items->map(fn ($item) => ['id' => $item->id, 'kind' => $item->kind, 'product_id' => $item->product_id, 'design_id' => $item->design_id, 'title' => $item->title, 'quantity' => $item->quantity, 'unit_price' => \App\Support\Money::number($item->unit_price_cents), 'notes' => $item->notes])->all() : [['quantity' => 50]]);
     $pdfs = $order->attachments->where('kind', 'pdf');
 @endphp
 <div class="orders-page orders-compact">
     <header class="orders-heading"><div><h1>{{ $order->exists ? $order->code.' — '.$order->customer_name : 'طلب جديد' }}</h1><p>{{ $order->exists ? $order->created_at->timezone('Africa/Cairo')->format('d/m/Y h:i A') : 'التاريخ ورقم الطلب بيتسجلوا تلقائيًا' }}</p></div><a class="orders-button" href="{{ $order->exists ? route('admin.orders.show', $order) : route('admin.orders.index') }}">رجوع</a></header>
     @if($errors->any())<div class="orders-errors" role="alert"><strong>راجع البيانات:</strong><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul><p>أعد اختيار الملفات الجديدة قبل الحفظ.</p></div>@endif
     <form id="customer-order-form" method="POST" enctype="multipart/form-data" action="{{ $order->exists ? route('admin.orders.update', $order) : route('admin.orders.store') }}">
-        @csrf @if($order->exists)@method('PUT')<input type="hidden" name="version" value="{{ old('version', $order->version) }}">@endif
+        @csrf <input type="hidden" name="idempotency_key" value="{{ old('idempotency_key',(string) \Illuminate\Support\Str::uuid()) }}"> @if($order->exists)@method('PUT')<input type="hidden" name="version" value="{{ old('version', $order->version) }}">@endif
         <section class="orders-panel"><h2>العميل والتوصيل</h2><div class="orders-fields order-customer-fields">
             <label>اسم العميل<input name="customer_name" value="{{ old('customer_name', $order->customer_name) }}" maxlength="200" required autocomplete="name"></label>
             <label>رقم التليفون<input name="phone" value="{{ old('phone', $order->phone) }}" inputmode="tel" dir="ltr" required autocomplete="tel"></label>
@@ -27,16 +27,17 @@
             @if($pdfs->isNotEmpty())<ul class="order-pdf-list">@foreach($pdfs as $pdf)<li><span class="order-file-type">PDF</span><span class="order-pdf-name">{{ $pdf->name }}<small>محفوظ · {{ number_format($pdf->size / 1024, 1) }} KB</small></span><a class="orders-button" href="{{ route('admin.orders.files.download', [$order, $pdf]) }}">تنزيل الأصل</a></li>@endforeach</ul><p class="orders-help">المشاركة مع المطبعة وإدارة الملفات من <a href="{{ route('admin.orders.show', $order) }}#print-files">تفاصيل الطلب</a>.</p>@endif
             <p class="orders-help">اختار أكثر من PDF معًا. حتى 10 ملفات جديدة في الحفظة، و25 MB للملف. الأصول بتتحفظ كما هي.</p>
         </section>
+        @include('admin.orders.operations-form')
         <section class="orders-panel"><h2>حالة الطلب والملاحظات</h2><div class="orders-fields order-followup-fields">
-            <label>الحالة<select name="status" required>@foreach(\App\Models\CustomerOrder::STATUSES as $value => $label)<option value="{{ $value }}" @selected(old('status', $order->status) === $value)>{{ $label }}</option>@endforeach</select></label>
+            <label>الحالة<select name="status" required>@foreach(collect(\App\Models\CustomerOrder::STATUSES)->except(['completed','cancelled'])->all() as $value => $label)<option value="{{ $value }}" @selected(old('status', $order->status) === $value)>{{ $label }}</option>@endforeach</select></label>
             <label>ميعاد التسليم<input type="date" name="delivery_date" value="{{ old('delivery_date', $order->delivery_date?->format('Y-m-d')) }}"></label>
             <label class="span-2">ملاحظات الطلب<textarea name="notes" maxlength="10000" rows="2" placeholder="الأسماء، التاريخ، التغليف أو تعليمات الشحن...">{{ old('notes', $order->notes) }}</textarea></label>
         </div></section>
         <section class="orders-panel order-summary-panel"><h2>ملخص طلب العميل</h2><div id="order-live-summary" class="order-live-summary" aria-live="polite"></div>
             <div class="orders-financial-grid"><div class="orders-fields order-money-fields">
-                <label>الخصم<input type="number" name="discount" value="{{ old('discount', \App\Support\Money::number($order->discount_cents ?? 0)) }}" min="0" step="0.01" required inputmode="decimal"></label>
-                <label>الشحن<input type="number" name="shipping" value="{{ old('shipping', \App\Support\Money::number($order->shipping_cents ?? 0)) }}" min="0" step="0.01" required list="order-shipping-rates" inputmode="decimal"><datalist id="order-shipping-rates">@foreach($pricing['shippingRates'] as $rate)<option value="{{ $rate['cents'] / 100 }}">{{ $rate['label'] }}</option>@endforeach</datalist></label>
-                <label>العربون / إجمالي المدفوع<input type="number" name="paid" value="{{ old('paid', \App\Support\Money::number($order->paid_cents ?? 0)) }}" min="0" step="0.01" required inputmode="decimal"></label>
+                <label>الخصم<input type="text" data-money name="discount" value="{{ old('discount', \App\Support\Money::number($order->discount_cents ?? 0)) }}" min="0" step="0.01" required inputmode="decimal"></label>
+                <label>الشحن<input type="text" data-money name="shipping" value="{{ old('shipping', \App\Support\Money::number($order->shipping_cents ?? 0)) }}" min="0" step="0.01" required list="order-shipping-rates" inputmode="decimal"><datalist id="order-shipping-rates">@foreach($pricing['shippingRates'] as $rate)<option value="{{ $rate['cents'] / 100 }}">{{ $rate['label'] }}</option>@endforeach</datalist></label>
+                <label>العربون / إجمالي المدفوع<input @readonly($order->exists) type="text" data-money name="paid" value="{{ old('paid', \App\Support\Money::number($order->paid_cents ?? 0)) }}" min="0" step="0.01" required inputmode="decimal"></label>
             </div><aside class="order-receipt" aria-label="ملخص الحساب"><dl>@foreach(['subtotal' => 'قيمة البنود', 'discount' => 'الخصم', 'shipping' => 'الشحن', 'total' => 'الإجمالي', 'paid' => 'المدفوع', 'balance' => 'الباقي المراد تحصيله'] as $key => $label)<div @class(['receipt-total' => $key === 'total', 'receipt-balance' => $key === 'balance'])><dt>{{ $label }}</dt><dd id="order-{{ $key }}">—</dd></div>@endforeach</dl><p id="order-money-error" class="orders-inline-error" role="status"></p></aside></div>
         </section>
         <div class="orders-save-bar"><strong id="order-save-total">—</strong><button class="orders-button primary" type="submit" id="save-customer-order">{{ $order->exists ? 'حفظ التعديلات' : 'حفظ الطلب' }}</button></div>

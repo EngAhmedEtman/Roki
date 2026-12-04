@@ -1,5 +1,55 @@
 # Roki deployment
 
+## تحديث نظام الإدارة — 4 ديسمبر 2026
+
+نفذ المراحل السبع معًا؛ سجل التنفيذ في `docs/SYSTEM-IMPLEMENTATION.md`. تم اختبار الترقية محليًا بعد نسخة احتياطية، ولم يُنفذ نشر خارجي في هذه الجلسة.
+
+قبل النشر، شغّل:
+
+```sh
+php artisan test
+node --test tests/js/*.test.mjs
+npm run build
+```
+
+`deploy.sh` يحفظ SQLite والإعدادات والملفات، ويضيف الآن `receipts.tar.gz` للإيصالات الخاصة، ثم يشغّل migrations و`roki:setup` و`roki:verify-ledger` قبل بناء caches. إذا فشل التحقق لا تعتبر الإصدار صالحًا للتشغيل.
+
+بعد النشر:
+
+1. افتح الإدارة بحساب المالك القديم؛ الدور ينتقل تلقائيًا. `/register` مغلق.
+2. أكمل `/admin/setup` مرة واحدة للأرصدة والشريكين، ثم عيّن روابط المستخدمين والموظفين من `/admin/users`.
+3. راجع «رصيد قديم — غير محدد» ودفعات الطلبات المستوردة، وانقلها للحسابات الفعلية.
+4. اضبط تكلفة الكارت والمطبعة وحساب أراميكس وأيام تنبيه التحصيل في الإعدادات.
+5. اختبر طلبًا وعربونه وتسليمه وتسوية الشحن، ثم أعد `php artisan roki:verify-ledger`.
+
+الـPWA يتطلب HTTPS. الـservice worker يحفظ ملفات `/build/assets` فقط ولا يحفظ صفحات أو استجابات مالية. افحص manifest وأيقونات 192 و512 بكسل عند تغيير إعدادات الاستضافة.
+
+للرجوع بعد وجود حركات، استعد مصدر الإصدار ونسخة SQLite والملفات الخاصة من النسخة نفسها، ثم امسح caches. اختبار `migrate:rollback` يتحقق من سلامة مخطط الاختبار ولا يغني عن استعادة بيانات الإنتاج كاملة.
+
+### فحص المتصفح المحلي بقاعدة منفصلة
+
+مثال PowerShell، من جذر المشروع. اختر كلمة مرور محلية للتجربة في المتغير المشار إليه؛ لا تستخدم بيانات إنتاج:
+
+```powershell
+$env:APP_ENV = 'testing'
+$env:APP_URL = 'http://127.0.0.1:8787'
+$env:ASSET_URL = 'http://127.0.0.1:8787'
+$env:DB_CONNECTION = 'sqlite'
+$env:DB_DATABASE = Join-Path (Get-Location) 'storage/framework/testing/system-smoke.sqlite'
+$env:CACHE_STORE = 'array'
+$env:SESSION_DRIVER = 'file'
+$env:ROKI_SMOKE_PASSWORD = '<local test password>'
+New-Item -ItemType Directory -Force storage/framework/testing | Out-Null
+if (-not (Test-Path $env:DB_DATABASE)) { New-Item -ItemType File $env:DB_DATABASE | Out-Null }
+php artisan migrate --force
+php artisan db:seed --class=FinanceScenarioSeeder --force
+php artisan serve --host=127.0.0.1 --port=8787 --no-reload
+```
+
+في طرفية ثانية، عيّن نفس `ROKI_SMOKE_PASSWORD` ثم شغّل `npx playwright test`. الاختبار يستخدم Edge المثبت محليًا، ولا يغير قاعدة المشروع. ضبط `ASSET_URL` على نفس منفذ السيرفر ضروري لتحميل JavaScript والخطوط دون CORS. النتائج والصور في `storage/framework/testing/`.
+
+## النشر المعتاد
+
 Live site: https://roki.etviral.com
 
 From a terminal, run:

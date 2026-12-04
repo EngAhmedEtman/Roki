@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Role;
 use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -15,7 +16,7 @@ class PricingAndBrandingTest extends TestCase
 
     public function test_admin_can_save_prices_and_clear_them_without_inventing_defaults(): void
     {
-        $this->actingAs(User::factory()->create(['is_active' => true, 'is_admin' => true]));
+        $this->actingAs(User::factory()->create(['is_active' => true, 'role_id' => Role::where('key', 'owner')->value('id')]));
         $data = ['whatsapp_number' => '201000000000', 'whatsapp_message' => 'مرحباً'];
         $this->put('/admin/settings', $data + [
             'pricing_tiers_present' => '1', 'pricing_tiers' => [['min' => 30, 'max' => 50, 'price' => '2.25']],
@@ -36,9 +37,9 @@ class PricingAndBrandingTest extends TestCase
     public function test_invalid_prices_and_unauthorised_changes_are_rejected(): void
     {
         $data = ['whatsapp_number' => '201000000000', 'whatsapp_message' => 'مرحباً', 'pricing_tiers' => [['min' => 30, 'max' => 50, 'price' => '-1']], 'pricing_ribbon' => '1.234', 'pricing_chocolate' => 'wrong'];
-        $this->actingAs(User::factory()->create(['is_active' => true, 'is_admin' => false]))
+        $this->actingAs(User::factory()->create(['is_active' => true, 'role_id' => null]))
             ->put('/admin/settings', $data)->assertForbidden();
-        $this->actingAs(User::factory()->create(['is_active' => true, 'is_admin' => true]))
+        $this->actingAs(User::factory()->create(['is_active' => true, 'role_id' => Role::where('key', 'owner')->value('id')]))
             ->put('/admin/settings', $data)->assertSessionHasErrors(['pricing_tiers.0.price', 'pricing_ribbon', 'pricing_chocolate']);
         $this->assertDatabaseMissing('settings', ['key' => 'pricing_tiers']);
     }
@@ -87,7 +88,7 @@ class PricingAndBrandingTest extends TestCase
 
     public function test_tiers_are_sorted_and_drive_the_minimum_and_available_quantity_presets(): void
     {
-        $this->actingAs(User::factory()->create(['is_active' => true, 'is_admin' => true]));
+        $this->actingAs(User::factory()->create(['is_active' => true, 'role_id' => Role::where('key', 'owner')->value('id')]));
         $this->put('/admin/settings', [
             'whatsapp_number' => '201000000000', 'whatsapp_message' => 'مرحباً',
             'pricing_tiers' => [['min' => 100, 'max' => 200, 'price' => '2.00'], ['min' => 75, 'max' => 100, 'price' => '3.00']],
@@ -100,7 +101,7 @@ class PricingAndBrandingTest extends TestCase
 
     public function test_overlaps_gaps_reversed_ranges_and_incomplete_rows_do_not_replace_saved_tiers(): void
     {
-        $this->actingAs(User::factory()->create(['is_active' => true, 'is_admin' => true]));
+        $this->actingAs(User::factory()->create(['is_active' => true, 'role_id' => Role::where('key', 'owner')->value('id')]));
         $original = '[{"min":30,"max":100,"price":"3.00"}]';
         Setting::create(['key' => 'pricing_tiers', 'value' => $original]);
         foreach ([
@@ -117,7 +118,7 @@ class PricingAndBrandingTest extends TestCase
 
     public function test_shipping_rates_can_be_added_edited_and_cleared_and_are_shown_below_the_subtotal(): void
     {
-        $this->actingAs(User::factory()->create(['is_active' => true, 'is_admin' => true]));
+        $this->actingAs(User::factory()->create(['is_active' => true, 'role_id' => Role::where('key', 'owner')->value('id')]));
         $data = ['whatsapp_number' => '201000000000', 'whatsapp_message' => 'مرحباً'];
         $this->put('/admin/settings', $data + ['shipping_rates' => [
             ['label' => 'القاهرة', 'price' => '50'], ['label' => 'مدن أخرى', 'price' => '60.50'], ['label' => '', 'price' => '70'],

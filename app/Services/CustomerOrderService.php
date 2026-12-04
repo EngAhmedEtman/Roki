@@ -2,10 +2,22 @@
 
 namespace App\Services;
 
+use App\Models\Account;
+use App\Models\Customer;
 use App\Models\CustomerOrder;
 use App\Models\CustomerOrderItem;
 use App\Models\Design;
+use App\Models\LedgerCategory;
 use App\Models\OrderAttachment;
+use App\Models\PackagingTemplate;
+use App\Models\Setting;
+use App\Models\StockLocation;
+use App\Services\Finance\LedgerService;
+use App\Services\Inventory\InventoryService;
+use App\Services\Inventory\PurchaseService;
+use App\Services\Orders\OrderFinanceService;
+use App\Support\CairoDate;
+use App\Support\Money;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -16,9 +28,7 @@ class CustomerOrderService
 {
     public static function cents(string $value): int
     {
-        [$whole, $fraction] = array_pad(explode('.', $value, 2), 2, '');
-
-        return (int) $whole * 100 + (int) str_pad($fraction, 2, '0');
+        return Money::parse($value);
     }
 
     public function save(array $data, int $userId, ?CustomerOrder $existing = null): CustomerOrder
@@ -26,9 +36,36 @@ class CustomerOrderService
         $stored = [];
         try {
             return DB::transaction(function () use ($data, $userId, $existing, &$stored) {
+                if (! $existing && ! empty($data['idempotency_key']) && ($old = CustomerOrder::where('idempotency_key', $data['idempotency_key'])->first())) {
+                    return $old;
+                }
                 $order = $existing ? CustomerOrder::lockForUpdate()->findOrFail($existing->id) : new CustomerOrder;
                 if ($existing && $order->version !== (int) $data['version']) {
                     throw ValidationException::withMessages(['version' => 'الطلب اتعدل من نافذة تانية. افتح أحدث نسخة قبل الحفظ.']);
+                }
+                $finance = app(OrderFinanceService::class);
+                if ($existing) {
+                    $finance->assertMutable($order);
+                    if ($order->delivered_on) {
+                        foreach (['delivery_method', 'delivery_employee_id', 'courier_account_id'] as $field) {
+                            if (array_key_exists($field, $data) && $data[$field] != $order->$field) {
+                                throw ValidationException::withMessages([$field => 'اعكس التسليم قبل تغيير جهة التحصيل.']);
+                            }
+                        }
+                    }
+                }
+                $desiredStatus = $data['status'];
+                if ($desiredStatus === 'completed' && $order->status !== 'completed') {
+                    throw ValidationException::withMessages(['status' => 'اكتمال الطلب يتم تلقائيًا بعد التسليم والتحصيل.']);
+                }
+                if ($desiredStatus === 'cancelled' && $order->status !== 'cancelled') {
+                    throw ValidationException::withMessages(['status' => 'استخدم زر الإلغاء لتحديد مصير العربون.']);
+                }
+                if ($order->delivered_on && $desiredStatus !== $order->status) {
+                    throw ValidationException::withMessages(['status' => 'استخدم إجراء عكس التسليم أولًا.']);
+                }
+                if ($existing && ! auth()->user()?->can('orders.status') && $desiredStatus !== $order->status) {
+                    abort(403);
                 }
                 $subtotal = 0;
                 foreach ($data['items'] as $row) {
@@ -36,7 +73,7 @@ class CustomerOrderService
                 }
                 $discount = self::cents($data['discount']);
                 $shipping = self::cents($data['shipping']);
-                $paid = self::cents($data['paid']);
+                $paid = $existing ? $order->paid_cents : self::cents($data['paid']);
                 if ($discount > $subtotal) {
                     throw ValidationException::withMessages(['discount' => 'الخصم لا يمكن أن يزيد عن قيمة بنود الطلب.']);
                 }
@@ -48,7 +85,37 @@ class CustomerOrderService
                     throw ValidationException::withMessages(['paid' => 'المدفوع لا يمكن أن يزيد عن إجمالي الطلب.']);
                 }
                 $order->fill(collect($data)->only(['customer_name', 'phone', 'alternate_phone', 'address', 'aramex_code', 'status', 'delivery_date', 'notes'])->all());
-                $order->fill(['subtotal_cents' => $subtotal, 'discount_cents' => $discount, 'shipping_cents' => $shipping, 'total_cents' => $total, 'paid_cents' => $paid, 'version' => $existing ? $order->version + 1 : 1])->save();
+                if ($existing && $order->delivered_on && $total !== $order->total_cents) {
+                    throw ValidationException::withMessages(['items' => 'لا يمكن تغيير إجمالي طلب تم تسليمه. اعكس التسليم أولًا.']);
+                }
+                $customer = Customer::updateOrCreate(['phone' => Customer::normalizePhone($data['phone'])], ['name' => $data['customer_name'], 'address' => $data['address'], 'alternate_phone' => $data['alternate_phone'] ?? null]);
+                if (! $existing) {
+                    $order->idempotency_key = $data['idempotency_key'] ?? null;
+                }
+                $order->customer_id = $customer->id;
+                $order->source = $data['source'] ?? $order->source ?? 'other';
+                $order->delivery_method = $data['delivery_method'] ?? $order->delivery_method ?? 'aramex';
+                $order->delivery_employee_id = $order->delivery_method === 'employee' ? ($data['delivery_employee_id'] ?? $order->delivery_employee_id) : null;
+                if (auth()->user()?->restrictToOwnCustody()) {
+                    $employee = auth()->user()->employee;
+                    abort_unless($employee && $employee->is_active, 403);
+                    $order->delivery_method = 'employee';
+                    $order->delivery_employee_id = $employee->id;
+                    $data['stock_location_id'] = $employee->stockLocation?->id;
+                }
+                if ($order->stock_deducted_at && ! empty($data['stock_location_id']) && $data['stock_location_id'] != $order->stock_location_id) {
+                    throw ValidationException::withMessages(['stock_location_id' => 'لا يمكن تغيير المخزن بعد الخصم.']);
+                }
+                $order->stock_location_id = $data['stock_location_id'] ?? $order->stock_location_id ?? StockLocation::where('is_default', true)->value('id');
+                $order->courier_account_id = $data['courier_account_id'] ?? $order->courier_account_id;
+                if (auth()->user()?->can('orders.view_costs')) {
+                    $default = (int) Setting::where('key', 'card_print_cost_cents')->value('value');
+                    $cards = collect($data['items'])->filter(fn ($i) => ($i['kind'] ?? 'design') === 'design')->sum('quantity');
+                    $order->print_cost_cents = isset($data['print_cost']) ? self::cents($data['print_cost']) : ($existing ? $order->print_cost_cents : $default * $cards);
+                    $order->print_supplier_id = $data['print_supplier_id'] ?? $order->print_supplier_id ?? (Setting::where('key', 'default_print_supplier_id')->value('value') ?: null);
+                }
+                $order->status = $desiredStatus === 'delivered' ? ($existing ? $order->getOriginal('status') : 'new') : $desiredStatus;
+                $order->fill(['subtotal_cents' => $subtotal, 'discount_cents' => $discount, 'shipping_cents' => $shipping, 'total_cents' => $total, 'version' => $existing ? $order->version + 1 : 1])->save();
                 $kept = [];
                 foreach ($data['items'] as $index => $row) {
                     $item = ! empty($row['id']) ? $order->items()->find($row['id']) : new CustomerOrderItem(['customer_order_id' => $order->id]);
@@ -65,6 +132,11 @@ class CustomerOrderService
                     }
                     $item->fill(collect($row)->only(['quantity', 'notes'])->all());
                     $item->kind = $kind;
+                    $productId = $kind === 'product' ? ($row['product_id'] ?? null) : null;
+                    if ($item->product_id != $productId) {
+                        $item->unit_cost_cents = null;
+                    }
+                    $item->product_id = $productId;
                     $item->design_id = $designId;
                     $item->title = $title ?: 'تصميم '.($index + 1);
                     $item->fill(['unit_price_cents' => self::cents($row['unit_price']), 'total_cents' => (int) $row['quantity'] * self::cents($row['unit_price']), 'position' => $index])->save();
@@ -90,6 +162,48 @@ class CustomerOrderService
                     $this->attach($order, null, $pdf, false, $stored);
                 }
                 $order->items()->whereNotIn('id', $kept)->delete();
+                if (array_key_exists('supplies', $data) || ! empty($data['supplies_present']) || ! empty($data['packaging_template_id'])) {
+                    $supplyRows = $data['supplies'] ?? [];
+                    if (! empty($data['packaging_template_id'])) {
+                        $supplyRows = PackagingTemplate::findOrFail($data['packaging_template_id'])->items->map(fn ($i) => ['product_id' => $i->product_id, 'quantity' => $i->quantity])->all();
+                    }
+                    $oldCosts = $order->supplies()->pluck('unit_cost_cents', 'product_id');
+                    $order->supplies()->delete();
+                    foreach ($supplyRows as $supply) {
+                        $order->supplies()->create(['product_id' => (int) $supply['product_id'], 'quantity' => (int) $supply['quantity'], 'unit_cost_cents' => $oldCosts[$supply['product_id']] ?? null]);
+                    }
+                }
+                app(PurchaseService::class)->printBill($order);
+                if (! $existing && $paid > 0) {
+                    if (empty($data['payment_account_id'])) {
+                        throw ValidationException::withMessages(['payment_account_id' => 'حدد حساب العربون.']);
+                    }
+                    $account = Account::findOrFail($data['payment_account_id']);
+                    if (auth()->user()?->restrictToOwnCustody()) {
+                        abort_unless($account->employee_id === auth()->user()->employee?->id, 403);
+                    }
+                    $finance->recordPayment($order, $paid, $account->id, CairoDate::today(), $data['idempotency_key']);
+                }
+                if (isset($data['actual_shipping']) && auth()->user()?->can('orders.view_costs')) {
+                    $cost = self::cents($data['actual_shipping']);
+                    $category = LedgerCategory::where('key', 'shipping')->value('id');
+                    $old = $order->transactions()->effective()->where('type', 'expense')->where('ledger_category_id', $category)->first();
+                    if (! $old || $old->amount_cents !== $cost || $old->from_account_id != ($data['shipping_account_id'] ?? null)) {
+                        if ($old) {
+                            app(LedgerService::class)->reverse($old, 'تعديل شحن الطلب');
+                        }
+                        if ($cost > 0) {
+                            app(LedgerService::class)->record('expense', ['customer_order_id' => $order->id, 'ledger_category_id' => $category, 'from_account_id' => $data['shipping_account_id'] ?? null, 'amount_cents' => $cost]);
+                        }
+                    }
+                }
+                if ($order->stock_deducted_at || in_array($desiredStatus, ['ready', 'shipped', 'delivered', 'completed'], true)) {
+                    app(InventoryService::class)->deductForOrder($order);
+                }
+                if ($desiredStatus === 'delivered' && ! $order->delivered_on) {
+                    $finance->markDelivered($order, CairoDate::today(), $data['payment_account_id'] ?? null);
+                }
+                $finance->recalculate($order->refresh());
                 $this->revision($order, $userId, $existing ? 'تعديل الطلب' : 'إنشاء الطلب');
 
                 return $order->refresh();
@@ -127,5 +241,6 @@ class CustomerOrderService
         $snapshot['items'] = $order->items()->get()->toArray();
         $snapshot['files'] = $order->attachments()->withTrashed()->get(['id', 'name', 'kind', 'is_public', 'deleted_at'])->toArray();
         $order->revisions()->create(['version' => $order->version, 'user_id' => $userId, 'action' => $action, 'snapshot' => $snapshot]);
+        ActivityLogger::log('order.revised', $order, ['action' => $action, 'version' => $order->version]);
     }
 }

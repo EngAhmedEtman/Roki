@@ -5,9 +5,9 @@ namespace App\Models;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
-use Illuminate\Database\Eloquent\SoftDeletes;
 
 class User extends Authenticatable
 {
@@ -24,7 +24,7 @@ class User extends Authenticatable
         'email',
         'password',
         'is_active',
-        'is_admin',
+        'role_id', 'phone', 'last_login_at',
     ];
 
     /**
@@ -46,15 +46,29 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
-            'password'          => 'hashed',
-            'is_active'         => 'boolean',
-            'is_admin'          => 'boolean',
+            'password' => 'hashed',
+            'is_active' => 'boolean',
         ];
     }
 
-    public function isAdmin(): bool
+    public function role()
     {
-        return (bool) $this->is_admin;
+        return $this->belongsTo(Role::class);
+    }
+
+    public function employee()
+    {
+        return $this->hasOne(Employee::class);
+    }
+
+    public function restrictToOwnCustody(): bool
+    {
+        return ($this->role?->key === 'employee' || $this->can('custody.own')) && ! $this->can('accounts.view');
+    }
+
+    public function partner()
+    {
+        return $this->hasOne(Partner::class);
     }
 
     public function isActive(): bool
