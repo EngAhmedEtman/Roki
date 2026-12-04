@@ -34,13 +34,46 @@ class InventoryService
         if (((! $p->is_active || ! $l->is_active) && $type !== 'order_return') || ! $quantity) {
             $this->fail('الصنف أو المخزن موقوف، أو الكمية صفر.');
         }
-        // On-demand products may be used before they are bought; a negative balance means "still to buy".
+        // Orders may use any product before it is bought: a negative balance means "still to buy".
+        // Moving stock between places (transfers, custody) still needs the quantity to really be there.
         $available = $this->quantity($p, $location);
-        if ($p->track_stock && $available + $quantity < 0) {
+        if ($p->track_stock && $quantity < 0 && $available + $quantity < 0 && $type !== 'order_out') {
             $this->fail('المتاح من «'.$p->name.'» في '.$l->name.': '.$available);
         }
 
         return StockMovement::create($extra + ['group_id' => (string) Str::uuid(), 'product_id' => $product, 'stock_location_id' => $location, 'quantity' => $quantity, 'type' => $type, 'unit_cost_cents' => $cost ?? $p->cost_cents, 'occurred_on' => $date, 'created_by' => auth()->id()]);
+    }
+
+    /**
+     * Quantities promised to open orders that have not taken their stock yet
+     * (new, preparing, approval, production): product_id => quantity.
+     *
+     * @return \Illuminate\Support\Collection<int, int>
+     */
+    public function reserved(?int $product = null)
+    {
+        $open = CustomerOrder::query()->whereNull('stock_deducted_at')->whereNull('cancelled_at')->whereNotIn('status', ['cancelled', 'delivered', 'completed'])->select('id');
+        $items = DB::table('customer_order_items')->whereIn('customer_order_id', $open)->where('kind', 'product')->whereNotNull('product_id')
+            ->when($product, fn ($q) => $q->where('product_id', $product))->selectRaw('product_id, SUM(quantity) AS qty')->groupBy('product_id')->pluck('qty', 'product_id');
+        $supplies = DB::table('order_supplies')->whereIn('customer_order_id', $open)
+            ->when($product, fn ($q) => $q->where('product_id', $product))->selectRaw('product_id, SUM(quantity) AS qty')->groupBy('product_id')->pluck('qty', 'product_id');
+        $out = collect();
+        foreach ([$items, $supplies] as $rows) {
+            foreach ($rows as $id => $qty) {
+                $out[(int) $id] = ($out[(int) $id] ?? 0) + (int) $qty;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * How much to buy so every order is covered: what open orders still need, plus any
+     * balance already used below zero, minus what is on hand everywhere (main store + custody).
+     */
+    public static function toBuy(int $onHand, int $reserved): int
+    {
+        return max(0, $reserved - $onHand);
     }
 
     /** The default warehouse holds on-demand products so their purchases and order use meet in one place. */

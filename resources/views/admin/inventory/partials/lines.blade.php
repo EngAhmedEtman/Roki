@@ -7,7 +7,7 @@
     $locations = $locations ?? null;
     $stock = $stock ?? null;
     $defaultLocation = $defaultLocation ?? null;
-    $oldRows = array_values(old('items', [])) ?: [['product_id' => request('product'), 'quantity' => '', 'unit_cost' => '', 'stock_location_id' => $defaultLocation]];
+    $oldRows = array_values(old('items', [])) ?: array_values($rows ?? []) ?: [['product_id' => request('product'), 'quantity' => '', 'unit_cost' => '', 'stock_location_id' => $defaultLocation]];
     $line = function ($index, $row) use ($lineProducts, $withCost, $locations, $stock, $defaultLocation) {
         return view('admin.inventory.partials.line', compact('index', 'row', 'lineProducts', 'withCost', 'locations', 'stock', 'defaultLocation'))->render();
     };

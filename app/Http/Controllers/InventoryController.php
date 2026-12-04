@@ -40,6 +40,9 @@ class InventoryController extends Controller
         $d = $r->validate(['q' => 'nullable|string|max:100', 'category' => 'nullable|integer', 'kind' => 'nullable|in:stock,on_demand', 'state' => 'nullable|in:low,to_buy,inactive']);
         $location = $this->location($r);
         $quantities = $this->quantities($location);
+        $totals = $location === null ? $quantities : $this->quantities();
+        $reserved = $location === null ? app(InventoryService::class)->reserved() : collect();
+        $need = fn ($p) => InventoryService::toBuy($totals[$p->id] ?? 0, $reserved[$p->id] ?? 0);
         $all = Product::with('category')->orderByDesc('is_active')->orderBy('name')->get();
         $products = $all
             ->when($d['q'] ?? null, fn ($c, $q) => $c->filter(fn ($p) => str_contains(mb_strtolower($p->name.' '.$p->sku), mb_strtolower($q))))
@@ -47,19 +50,21 @@ class InventoryController extends Controller
             ->when(($d['kind'] ?? null) === 'stock', fn ($c) => $c->where('track_stock', true))
             ->when(($d['kind'] ?? null) === 'on_demand', fn ($c) => $c->where('track_stock', false))
             ->when(($d['state'] ?? null) === 'low', fn ($c) => $c->filter(fn ($p) => $p->is_active && $p->track_stock && ($quantities[$p->id] ?? 0) <= $p->min_qty))
-            ->when(($d['state'] ?? null) === 'to_buy', fn ($c) => $c->filter(fn ($p) => ($quantities[$p->id] ?? 0) < 0))
+            ->when(($d['state'] ?? null) === 'to_buy', fn ($c) => $c->filter(fn ($p) => $need($p) > 0))
             ->when(($d['state'] ?? null) === 'inactive', fn ($c) => $c->where('is_active', false));
         $active = $all->where('is_active', true);
         $summary = [
             'count' => $active->count(),
             'value' => $active->sum(fn ($p) => max(0, $quantities[$p->id] ?? 0) * (int) $p->cost_cents),
             'low' => $active->filter(fn ($p) => $p->track_stock && ($quantities[$p->id] ?? 0) <= $p->min_qty)->count(),
-            'to_buy' => $active->filter(fn ($p) => ($quantities[$p->id] ?? 0) < 0)->count(),
+            'to_buy' => $active->filter(fn ($p) => $need($p) > 0)->count(),
         ];
 
         return view('admin.inventory.products', [
             'products' => $products,
             'quantities' => $quantities,
+            'reserved' => $reserved,
+            'need' => $all->mapWithKeys(fn ($p) => [$p->id => $need($p)]),
             'summary' => $summary,
             'categories' => ProductCategory::orderBy('name')->pluck('name', 'id'),
             'templates' => PackagingTemplate::with('items')->orderBy('name')->get(),
@@ -78,7 +83,12 @@ class InventoryController extends Controller
             ->leftJoin('suppliers', 'suppliers.id', '=', 'purchases.supplier_id')
             ->select('purchase_items.*', 'purchases.occurred_on', 'suppliers.name as supplier_name')->latest('purchases.occurred_on')->latest('purchase_items.id')->limit(8)->get();
 
-        return view('admin.inventory.product', compact('product', 'movements', 'location', 'byLocation', 'locations', 'purchases') + ['categories' => ProductCategory::orderBy('name')->pluck('name', 'id')]);
+        $reserved = $location === null ? (int) (app(InventoryService::class)->reserved($product->id)[$product->id] ?? 0) : 0;
+        $openOrders = $location === null ? \App\Models\CustomerOrder::whereNull('stock_deducted_at')->whereNull('cancelled_at')->whereNotIn('status', ['cancelled', 'delivered', 'completed'])
+            ->where(fn ($q) => $q->whereHas('items', fn ($i) => $i->where('kind', 'product')->where('product_id', $product->id))->orWhereHas('supplies', fn ($i) => $i->where('product_id', $product->id)))
+            ->latest('id')->limit(20)->get() : collect();
+
+        return view('admin.inventory.product', compact('product', 'movements', 'location', 'byLocation', 'locations', 'purchases', 'reserved', 'openOrders') + ['categories' => ProductCategory::orderBy('name')->pluck('name', 'id')]);
     }
 
     public function saveProduct(Request $r, ?Product $product = null)
@@ -93,12 +103,6 @@ class InventoryController extends Controller
             $d['cost_cents'] = Money::parse($cost);
         }
         DB::transaction(function () use ($d, $product) {
-            if ($product && (bool) $d['track_stock'] && ! $product->track_stock) {
-                $negative = StockMovement::where('product_id', $product->id)->selectRaw('stock_location_id, SUM(quantity) as qty')->groupBy('stock_location_id')->havingRaw('SUM(quantity) < 0')->exists();
-                if ($negative) {
-                    throw ValidationException::withMessages(['track_stock' => 'الصنف عليه كميات مطلوب شراؤها (رصيد سالب). سجّل فاتورة الشراء الأول وبعدين حوّله لمخزني.']);
-                }
-            }
             $before = $product?->toArray();
             $product ??= new Product;
             $product->fill($d)->save();
@@ -124,13 +128,22 @@ class InventoryController extends Controller
         ]);
     }
 
-    public function purchaseCreate()
+    public function purchaseCreate(Request $r)
     {
+        $products = Product::where('is_active', true)->orderBy('name')->get();
+        $quantities = $this->quantities();
+        $reserved = app(InventoryService::class)->reserved();
+        $toBuy = $products->map(fn ($p) => ['product' => $p, 'on_hand' => $quantities[$p->id] ?? 0, 'reserved' => $reserved[$p->id] ?? 0, 'need' => InventoryService::toBuy($quantities[$p->id] ?? 0, $reserved[$p->id] ?? 0)])->where('need', '>', 0)->values();
+        $default = StockLocation::where('is_default', true)->value('id');
+        $fill = $r->boolean('fill') ? $toBuy->map(fn ($row) => ['product_id' => $row['product']->id, 'quantity' => $row['need'], 'unit_cost' => Money::number((int) $row['product']->cost_cents), 'stock_location_id' => $default])->all() : [];
+
         return view('admin.inventory.purchase-form', [
-            'products' => Product::where('is_active', true)->orderBy('name')->get(),
+            'toBuy' => $toBuy,
+            'fill' => $fill,
+            'products' => $products,
             'suppliers' => Supplier::where('is_active', true)->orderBy('name')->get(),
             'locations' => StockLocation::where('is_active', true)->orderByDesc('is_default')->orderBy('name')->pluck('name', 'id'),
-            'quantities' => $this->quantities(),
+            'quantities' => $quantities,
         ]);
     }
 

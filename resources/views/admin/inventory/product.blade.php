@@ -3,6 +3,7 @@
 @php
     $costs = auth()->user()->can('inventory.view_costs');
     $total = (int) $byLocation->sum();
+    $buy = \App\Services\Inventory\InventoryService::toBuy($total, $reserved);
 @endphp
 @section('content')
     <x-ui.page-header :title="$product->name" :description="$product->stock_label.' · '.($product->category?->name ?? 'بدون تصنيف')" :back="route('admin.products')" :crumbs="['الأصناف' => route('admin.products'), $product->name => null]">
@@ -15,7 +16,11 @@
     @if(! $product->is_active)<div class="callout tone-warning mb-4">الصنف موقوف — مش هيظهر في الطلبات والمشتريات الجديدة.</div>@endif
 
     <div class="metrics">
-        <x-ui.metric :label="$total < 0 ? 'مطلوب شراؤه' : 'الرصيد الكلي'" :value="number_format(abs($total)).' '.$product->unit" icon="package" :tone="$total < 0 ? 'danger' : 'primary'" />
+        <x-ui.metric label="الرصيد الكلي (المخزن + العهد)" :value="number_format($total).' '.$product->unit" icon="package" :tone="$total < 0 ? 'danger' : 'primary'" :hint="$total < 0 ? 'اتخصم في طلبات قبل ما يتشرى' : null" />
+        @if($location === null)
+            <x-ui.metric label="محجوز لطلبات تحت التجهيز" :value="number_format($reserved).' '.$product->unit" icon="clipboard-list" tone="warning" />
+            <x-ui.metric label="مطلوب شراؤه" :value="number_format($buy).' '.$product->unit" icon="shopping-basket" :tone="$buy ? 'danger' : 'neutral'" :href="$buy ? route('admin.purchases.create', ['fill' => 1]) : null" />
+        @endif
         @if($costs)
             <x-ui.metric label="سعر التكلفة الحالي" :cents="$product->cost_cents" icon="tag" tone="neutral" hint="آخر سعر شراء أو السعر المحدد" />
             <x-ui.metric label="قيمة المخزون" :cents="max(0, $total) * $product->cost_cents" icon="coins" tone="success" />
@@ -28,6 +33,15 @@
             @include('admin.inventory.movements', ['showProduct' => false])
         </x-ui.panel>
         <div class="stack">
+            @if($openOrders->isNotEmpty())
+                <x-ui.panel title="طلبات حاجزة الصنف" description="لسه ماتخصمتش — بتتخصم لما الطلب يبقى «جاهز»." icon="clipboard-list" tone="warning" flush>
+                    <div class="list-rows">
+                        @foreach($openOrders as $o)
+                            <a class="list-row" href="{{ route('admin.orders.show', $o) }}"><span>{{ $o->code }} · {{ $o->customer_name }}<span class="cell-sub">{{ \App\Models\CustomerOrder::STATUSES[$o->status] ?? $o->status }}</span></span><span class="text-muted">›</span></a>
+                        @endforeach
+                    </div>
+                </x-ui.panel>
+            @endif
             <x-ui.panel title="الرصيد حسب المخزن" icon="warehouse" flush>
                 <div class="list-rows">
                     @foreach($locations as $loc)

@@ -18,8 +18,28 @@
                         <x-ui.input name="reference" label="رقم فاتورة المورد" maxlength="100" hint="اختياري" />
                     </div>
                 </x-ui.panel>
+                @if($toBuy->isNotEmpty())
+                    <x-ui.panel title="مطلوب شراؤه للطلبات" description="الطلبات اللي لسه تحت التجهيز + اللي اتخصم بالسالب − الموجود في المخزن والعهد." icon="shopping-basket" tone="warning" flush>
+                        <x-slot:actions>
+                            @if(! request()->boolean('fill'))<a class="btn btn-soft btn-sm" href="{{ route('admin.purchases.create', ['fill' => 1]) }}"><i data-lucide="list-plus"></i>املأ الفاتورة بالمطلوب</a>@endif
+                        </x-slot:actions>
+                        <x-ui.table>
+                            <thead><tr><th>الصنف</th><th class="num">الموجود</th><th class="num">محجوز لطلبات</th><th class="num">المطلوب شراؤه</th></tr></thead>
+                            <tbody>
+                                @foreach($toBuy as $row)
+                                    <tr>
+                                        <td class="cell-main"><a class="cell-title" href="{{ route('admin.products.show', $row['product']) }}">{{ $row['product']->name }}</a></td>
+                                        <td data-label="الموجود" class="num @if($row['on_hand'] < 0) text-danger @endif">{{ number_format($row['on_hand']) }}</td>
+                                        <td data-label="محجوز" class="num">{{ number_format($row['reserved']) }}</td>
+                                        <td data-label="المطلوب" class="num font-bold text-danger">{{ number_format($row['need']) }} <span class="text-muted text-xs">{{ $row['product']->unit }}</span></td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </x-ui.table>
+                    </x-ui.panel>
+                @endif
                 <x-ui.panel title="الأصناف" description="الأصناف «عند الطلب» بتدخل المخزن الرئيسي وبتغطي الطلبات اللي استخدمتها." icon="package">
-                    @include('admin.inventory.partials.lines', ['lineProducts' => $products, 'withCost' => true, 'locations' => $locations, 'stock' => $quantities, 'defaultLocation' => $locations->keys()->first()])
+                    @include('admin.inventory.partials.lines', ['lineProducts' => $products, 'withCost' => true, 'locations' => $locations, 'stock' => $quantities, 'defaultLocation' => $locations->keys()->first(), 'rows' => $fill])
                     @if($products->isEmpty())
                         <div class="callout tone-warning mt-3">مفيش أصناف نشطة. <a class="link" href="{{ route('admin.products', ['new' => 1]) }}">ضيف صنف الأول</a>.</div>
                     @endif

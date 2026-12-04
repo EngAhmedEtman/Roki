@@ -7,7 +7,7 @@
             <button type="button" class="btn btn-ghost" data-modal-open="category-form"><i data-lucide="tags"></i>تصنيف</button>
             <button type="button" class="btn btn-outline" data-modal-open="template-form"><i data-lucide="package-open"></i>قالب تغليف</button>
         @endcan
-        @can('inventory.purchase')<a class="btn btn-outline" href="{{ route('admin.purchases.create') }}"><i data-lucide="shopping-cart"></i>فاتورة شراء</a>@endcan
+        @can('inventory.purchase')<a class="btn btn-outline" href="{{ route('admin.purchases.create', $summary['to_buy'] ? ['fill' => 1] : []) }}"><i data-lucide="shopping-cart"></i>{{ $summary['to_buy'] ? 'اشتري المطلوب' : 'فاتورة شراء' }}</a>@endcan
         @can('inventory.manage')<button type="button" class="btn btn-primary" data-modal-open="product-form"><i data-lucide="plus"></i>صنف جديد</button>@endcan
     </x-ui.page-header>
 
@@ -15,7 +15,7 @@
         <x-ui.metric label="أصناف نشطة" :value="$summary['count']" icon="package" tone="primary" />
         @if($costs)<x-ui.metric label="قيمة المخزون الحالية" :cents="$summary['value']" icon="coins" tone="success" />@endif
         <x-ui.metric label="قربت تخلص" :value="$summary['low']" icon="triangle-alert" tone="warning" :href="route('admin.products', ['state' => 'low'])" />
-        <x-ui.metric label="مطلوب شراؤها" :value="$summary['to_buy']" icon="shopping-basket" tone="danger" :href="route('admin.products', ['state' => 'to_buy'])" hint="أصناف عند الطلب استُخدمت قبل شرائها" />
+        <x-ui.metric label="مطلوب شراؤها" :value="$summary['to_buy']" icon="shopping-basket" tone="danger" :href="route('admin.products', ['state' => 'to_buy'])" hint="الطلبات المفتوحة محتاجة أكتر من الموجود" />
     </div>
 
     <x-ui.filters>
@@ -34,7 +34,7 @@
             <x-ui.table>
                 <thead>
                     <tr>
-                        <th>الصنف</th><th>النوع</th><th class="num">الرصيد</th>
+                        <th>الصنف</th><th>النوع</th><th class="num">الرصيد</th><th class="num">محجوز لطلبات</th><th class="num">مطلوب شراؤه</th>
                         @if($costs)<th class="num">سعر التكلفة</th>@endif
                         <th class="num">سعر البيع</th>
                         @if($costs)<th class="num">قيمة المخزون</th>@endif
@@ -43,7 +43,7 @@
                 </thead>
                 <tbody>
                     @foreach($products as $product)
-                        @php $qty = $quantities[$product->id] ?? 0; @endphp
+                        @php $qty = $quantities[$product->id] ?? 0; $held = $reserved[$product->id] ?? 0; $buy = $need[$product->id] ?? 0; @endphp
                         <tr @class(['is-muted' => ! $product->is_active])>
                             <td class="cell-main">
                                 <a class="cell-title" href="{{ route('admin.products.show', $product) }}">{{ $product->name }}</a>
@@ -52,9 +52,11 @@
                             <td data-label="النوع"><x-ui.badge :tone="$product->track_stock ? 'info' : 'violet'" plain>{{ $product->stock_label }}</x-ui.badge></td>
                             <td data-label="الرصيد" class="num">
                                 <span @class(['font-bold', 'text-danger' => $qty < 0, 'text-warning' => $qty >= 0 && $product->track_stock && $qty <= $product->min_qty])>{{ number_format($qty) }}</span> <span class="text-muted text-xs">{{ $product->unit }}</span>
-                                @if($qty < 0)<span class="cell-sub text-danger">مطلوب شراء {{ number_format(-$qty) }}</span>
+                                @if($qty < 0)<span class="cell-sub text-danger">اتخصم قبل ما يتشرى</span>
                                 @elseif($product->track_stock && $product->is_active && $qty <= $product->min_qty)<span class="cell-sub text-warning">قرب يخلص</span>@endif
                             </td>
+                            <td data-label="محجوز لطلبات" class="num">@if($held){{ number_format($held) }}@else<span class="text-muted">—</span>@endif</td>
+                            <td data-label="مطلوب شراؤه" class="num">@if($buy)<span class="font-bold text-danger">{{ number_format($buy) }}</span>@else<span class="text-muted">—</span>@endif</td>
                             @if($costs)<td data-label="سعر التكلفة" class="num"><x-ui.money :cents="$product->cost_cents" /></td>@endif
                             <td data-label="سعر البيع" class="num">@if($product->sale_price_cents)<x-ui.money :cents="$product->sale_price_cents" />@else<span class="text-muted">—</span>@endif</td>
                             @if($costs)<td data-label="قيمة المخزون" class="num"><x-ui.money :cents="max(0, $qty) * $product->cost_cents" /></td>@endif

@@ -75,11 +75,46 @@ class CostingAndScreensTest extends TestCase
         $this->assertSame(0, $inventory->quantity($p, $default));
         $this->assertSame(9000, $p->fresh()->cost_cents);
 
-        // Switching to tracked stock is blocked while a negative balance exists.
+        // A product with a negative balance can still become a stocked product.
         $q = Product::create(['name' => 'بالونة', 'unit' => 'قطعة', 'track_stock' => false]);
         $inventory->move($q->id, $default, -1, 'order_out', '2026-12-02', 0);
-        $this->post('/admin/products/'.$q->id, ['name' => 'بالونة', 'unit' => 'قطعة', 'track_stock' => '1', 'is_active' => '1'])->assertSessionHasErrors('track_stock');
+        $this->post('/admin/products/'.$q->id, ['name' => 'بالونة', 'unit' => 'قطعة', 'track_stock' => '1', 'is_active' => '1'])->assertSessionHasNoErrors();
         $this->assertSame([], app(LedgerVerifier::class)->errors());
+    }
+
+    public function test_stocked_product_goes_negative_on_orders_and_open_orders_show_what_to_buy(): void
+    {
+        $choco = Product::create(['name' => 'شيكولاتة', 'unit' => 'قطعة', 'track_stock' => true, 'cost_cents' => 500]);
+        $inventory = app(InventoryService::class);
+        $main = $inventory->defaultLocation();
+        $custody = StockLocation::create(['name' => 'عهدة موظف']);
+        $inventory->move($choco->id, $main, 4, 'opening', '2026-12-01', 500);
+        $inventory->transfer($main, $custody->id, [['product_id' => $choco->id, 'quantity' => 2]], '2026-12-01', 'عهدة');
+
+        // Two orders still in preparation: nothing is deducted yet, but 30 pieces are reserved.
+        foreach ([10, 20] as $qty) {
+            $this->post('/admin/orders', $this->orderPayload([['kind' => 'product', 'title' => 'شيكولاتة', 'product_id' => $choco->id, 'quantity' => $qty, 'unit_price' => '15']]) + ['status' => 'preparing'])->assertSessionHasNoErrors();
+        }
+        $this->assertSame(4, $inventory->quantity($choco));
+        $this->assertSame(30, $inventory->reserved()[$choco->id]);
+        $this->assertSame(26, InventoryService::toBuy($inventory->quantity($choco), 30));
+
+        // Making the first order ready deducts it even without enough stock: the main store goes negative.
+        $first = CustomerOrder::orderBy('id')->firstOrFail();
+        $inventory->deductForOrder($first, '2026-12-02');
+        $this->assertSame(-8, $inventory->quantity($choco, $main));
+        $this->assertSame(2, $inventory->quantity($choco, $custody->id));
+        $this->assertSame(20, $inventory->reserved()[$choco->id]);
+        $this->assertSame(26, InventoryService::toBuy($inventory->quantity($choco), 20));
+        $this->assertSame([], app(LedgerVerifier::class)->errors());
+
+        $this->get('/admin/products')->assertOk()->assertSee('اشتري المطلوب');
+        $this->get('/admin/products/'.$choco->id)->assertOk()->assertSee('محجوز لطلبات تحت التجهيز');
+        $this->get('/admin/purchases/create?fill=1')->assertOk()->assertSee('مطلوب شراؤه للطلبات')->assertSee('value="26"', false);
+
+        // Handing stock to custody still needs the stock to really be there.
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        $inventory->transfer($main, $custody->id, [['product_id' => $choco->id, 'quantity' => 1]], '2026-12-02', 'عهدة');
     }
 
     public function test_cards_and_stickers_are_not_stock_and_carry_their_own_print_cost(): void
