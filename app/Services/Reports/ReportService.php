@@ -277,7 +277,7 @@ class ReportService
         $from = $f['from'] ?? substr(CairoDate::today(), 0, 8).'01';
         $to = $f['to'] ?? CairoDate::today();
         $open = (bool) ($f['include_open'] ?? false);
-        $q = CustomerOrder::query()->whereNull('cancelled_at')->with('items');
+        $q = CustomerOrder::query()->whereNull('cancelled_at')->with('items', 'salesEmployee');
         $label = '';
         switch ($scope) {
             case 'all':
@@ -311,7 +311,8 @@ class ReportService
         }
         $finance = app(OrderFinanceService::class);
         $rows = [];
-        $t = ['count' => 0, 'revenue' => 0, 'products' => 0, 'printing' => 0, 'supplies' => 0, 'direct' => 0, 'commission' => 0, 'profit' => 0, 'missing' => 0, 'open' => 0];
+        $t = ['count' => 0, 'revenue' => 0, 'products' => 0, 'printing' => 0, 'supplies' => 0, 'direct' => 0, 'commission' => 0, 'profit' => 0, 'missing' => 0, 'open' => 0, 'zero_commission' => 0];
+        $byEmployee = [];
         foreach ($q->orderBy('delivered_on')->orderBy('id')->limit(3000)->get() as $order) {
             $p = $finance->profitability($order);
             $t['count']++;
@@ -320,7 +321,17 @@ class ReportService
             }
             $t['missing'] += $p['missing'] ? 1 : 0;
             $t['open'] += $order->delivered_on ? 0 : 1;
-            $rows[] = ['الطلب' => $order->code.' · '.$order->customer_name, 'اتسلم' => $order->delivered_on?->format('d/m/Y') ?? 'لسه ('.(CustomerOrder::STATUSES[$order->status] ?? $order->status).')', 'العميل دفع' => $p['revenue'], 'المنتجات' => $p['products'], 'الطباعة' => $p['printing'], 'المستلزمات' => $p['supplies'], 'الشحن ومصروفاته' => $p['direct'], 'العمولة' => $p['commission'], 'الربح' => $p['profit'], 'ملاحظة' => $p['missing'] ? '⚠ '.$p['missing'].' بند من غير تكلفة' : '—'];
+            $seller = $order->salesEmployee;
+            // Delivered while the employee had no agreed rate: the commission was fixed at zero.
+            $zero = $seller && $order->delivered_on && ! $p['commission'] && $seller->commission_type !== 'none';
+            $t['zero_commission'] += $zero ? 1 : 0;
+            $key = $seller?->name ?? 'من غير موظف';
+            $byEmployee[$key] ??= ['الموظف' => $key, 'النسبة المتفق عليها' => $seller ? ($seller->commission_type === 'none' ? 'مالوش عمولة' : $seller->commissionLabel()) : '—', 'عدد الأوردرات' => 0, 'المبيعات' => 0, 'العمولة' => 0, 'ربح الأوردرات بعد العمولة' => 0];
+            $byEmployee[$key]['عدد الأوردرات']++;
+            $byEmployee[$key]['المبيعات'] += max(0, $order->subtotal_cents - $order->discount_cents);
+            $byEmployee[$key]['العمولة'] += $p['commission'];
+            $byEmployee[$key]['ربح الأوردرات بعد العمولة'] += $p['profit'];
+            $rows[] = ['الطلب' => $order->code.' · '.$order->customer_name, 'اتسلم' => $order->delivered_on?->format('d/m/Y') ?? 'لسه ('.(CustomerOrder::STATUSES[$order->status] ?? $order->status).')', 'الموظف' => $seller?->name ?? '—', 'العميل دفع' => $p['revenue'], 'المنتجات' => $p['products'], 'الطباعة' => $p['printing'], 'المستلزمات' => $p['supplies'], 'الشحن ومصروفاته' => $p['direct'], 'العمولة' => $p['commission'], 'الربح' => $p['profit'], 'ملاحظة' => $p['missing'] ? '⚠ '.$p['missing'].' بند من غير تكلفة' : ($zero ? '⚠ العمولة اتحسبت صفر' : '—')];
         }
         $summary = [
             'ربح الأوردرات' => $t['profit'],
@@ -362,12 +373,15 @@ class ReportService
         if ($t['open']) {
             $warnings[] = 'فيه '.$t['open'].' أوردر لسه ماتسلمش داخلين في الحسبة كربح متوقع.';
         }
+        if ($t['zero_commission']) {
+            $warnings[] = 'فيه '.$t['zero_commission'].' أوردر اتسلم قبل ما تتحدد نسبة الموظف، فعمولته اتحسبت صفر. لو عايز تتحسب: افتح الأوردر واعمل "حفظ" من التعديل.';
+        }
         $money = ['ربح الأوردرات', 'العملاء دفعوا', 'التكلفة', 'متوسط ربح الأوردر', 'صافي الربح في الفترة'];
 
         return [
             'title' => 'أرباح الأوردرات', 'period' => $label, 'summary' => $summary, 'money_summary' => $money,
-            'sections' => ['الحسبة' => $calc, 'ربح كل أوردر' => $rows],
-            'money_columns' => ['المبلغ', 'العميل دفع', 'المنتجات', 'الطباعة', 'المستلزمات', 'الشحن ومصروفاته', 'العمولة', 'الربح'],
+            'sections' => ['الحسبة' => $calc, 'عمولات الموظفين' => array_values($byEmployee), 'ربح كل أوردر' => $rows],
+            'money_columns' => ['المبلغ', 'العميل دفع', 'المنتجات', 'الطباعة', 'المستلزمات', 'الشحن ومصروفاته', 'العمولة', 'الربح', 'المبيعات', 'ربح الأوردرات بعد العمولة'],
             'warnings' => $warnings,
             'filters' => ['scope' => $scope, 'from' => $from, 'to' => $to, 'last' => (int) ($f['last'] ?? 10), 'orders' => (string) ($f['orders'] ?? ''), 'include_open' => $open && $scope !== 'orders'],
             'note' => 'الربح = اللي العميل دفعه − التكاليف اللي إنت كاتبها على كل أوردر. الأوردرات بتتحسب بتاريخ تسليمها.',

@@ -146,7 +146,15 @@ class CommissionAndAccessTest extends TestCase
         // The employee sees their commission; the owner sees it on the employees page.
         $this->actingAs($user)->get('/admin')->assertOk()->assertSee('عمولتي')->assertSee('اتصرفلك');
         $this->actingAs($this->owner)->get('/admin/employees')->assertOk()->assertSee('20% من قيمة الطلب')->assertSee('صرف عمولة');
-        $this->get('/admin/orders/'.$first->id)->assertOk()->assertSee('عمولة الموظف');
+        $this->get('/admin/orders/'.$first->id)->assertOk()->assertSee('عمولة الموظف')->assertSee($employee->name.' · 20% من قيمة الطلب');
+
+        // The orders profit report shows who took each order and the commission per employee.
+        $report = app(ReportService::class)->ordersProfit(['scope' => 'all']);
+        $this->assertSame(31000, $report['sections']['عمولات الموظفين'][0]['العمولة']);
+        $this->assertSame(2, $report['sections']['عمولات الموظفين'][0]['عدد الأوردرات']);
+        $this->assertSame($employee->name, $report['sections']['ربح كل أوردر'][0]['الموظف']);
+        $this->assertSame(106000 + 111000 - 31000, $report['summary']['ربح الأوردرات']);
+        $this->get('/admin/reports/orders?scope=all')->assertOk()->assertSee('عمولات الموظفين');
         $this->assertSame([], app(LedgerVerifier::class)->errors());
     }
 

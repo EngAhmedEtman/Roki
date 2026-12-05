@@ -62,6 +62,7 @@
         @endcan
         @if($profit['missing'])<div class="callout tone-warning mb-3">فيه {{ $profit['missing'] }} بند من غير تكلفة — الربح هنا أكبر من الحقيقي. @can('orders.edit_costs')<button type="button" class="link" data-modal-open="order-costs">اكتب التكلفة</button>@endcan</div>@endif
         @if($order->delivery_method === 'aramex' && ! $courierCost && ! $order->courier_cost_cents)<div class="callout tone-warning mb-3">شحن أراميكس لسه ماتكتبش على الأوردر ده.</div>@endif
+        @if($order->delivered_on && $order->salesEmployee && $order->salesEmployee->commission_type !== 'none' && ! $profit['commission'])<div class="callout tone-warning mb-3">الأوردر ده اتسلم قبل ما تتحدد نسبة {{ $order->salesEmployee->name }}، فعمولته اتحسبت صفر. لو عايزها تتحسب افتح "تعديل" واحفظ.</div>@endif
         @if(! $courierCost && $order->courier_cost_cents)<div class="callout tone-info mb-3">شحن متوقع {{ \App\Support\Money::number($order->courier_cost_cents) }} ج.م — هيتخصم من {{ $order->courierCostAccount?->name ?? 'الحساب' }} لما تعلّم الأوردر "اتشحن".</div>@endif
         <div class="order-cost-lines">
             @foreach($order->items as $item)
@@ -73,8 +74,12 @@
         </div>
         <dl class="summary-list">
             <div><dt>العميل بيدفع (شامل الشحن)</dt><dd><x-ui.money :cents="$profit['revenue']" /></dd></div>
-            @foreach(['products' => '− تكلفة المنتجات', 'printing' => '− الطباعة (كروت واستيكرات)', 'supplies' => '− مستلزمات التغليف', 'direct' => '− شركة الشحن ومصروفات الأوردر', 'commission' => '− عمولة الموظف'] as $key => $label)
-                @if($profit[$key] || in_array($key, ['products', 'direct'], true))<div><dt>{{ $label }}</dt><dd><x-ui.money :cents="$profit[$key]" /></dd></div>@endif
+            @php
+                $seller = $order->salesEmployee;
+                $commissionLabel = '− عمولة الموظف'.($seller ? ' ('.$seller->name.' · '.($seller->commission_type === 'none' ? 'مالوش نسبة' : $seller->commissionLabel()).($order->delivered_on ? '' : ' — هتتثبت وقت التسليم').')' : '');
+            @endphp
+            @foreach(['products' => '− تكلفة المنتجات', 'printing' => '− الطباعة (كروت واستيكرات)', 'supplies' => '− مستلزمات التغليف', 'direct' => '− شركة الشحن ومصروفات الأوردر', 'commission' => $commissionLabel] as $key => $label)
+                @if($profit[$key] || in_array($key, ['products', 'direct'], true) || ($key === 'commission' && $seller))<div><dt>{{ $label }}</dt><dd><x-ui.money :cents="$profit[$key]" /></dd></div>@endif
             @endforeach
             <div class="is-total"><dt>= ربح الأوردر</dt><dd @class(['text-danger' => $profit['profit'] < 0, 'text-success' => $profit['profit'] > 0])><x-ui.money :cents="$profit['profit']" /></dd></div>
         </dl>
