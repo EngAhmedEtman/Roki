@@ -76,6 +76,7 @@ class ReportService
         $s['direct'] = (int) LedgerTransaction::effective()->whereIn('type', ['expense', 'partner_paid_expense'])->whereIn('customer_order_id', clone $ids)->sum('amount_cents');
         $s['commissions'] = (int) CustomerOrder::withTrashed()->whereIn('id', clone $ids)->sum('commission_cents');
         $s['gross_profit'] = $s['revenue'] - $s['products'] - $s['supplies'] - $s['printing'] - $s['direct'] - $s['commissions'];
+        $s['missing_cost'] = (int) CustomerOrder::withTrashed()->whereIn('id', clone $ids)->whereHas('items', fn ($q) => $q->whereNull('unit_cost_cents'))->count();
 
         return $s;
     }
@@ -101,7 +102,7 @@ class ReportService
         $short = (int) (clone $base)->where('type', 'custody_shortage')->sum('amount_cents');
         $income = (int) (clone $base)->whereIn('type', ['other_income', 'custody_surplus'])->sum('amount_cents');
         $net = $s['gross_profit'] - $expenses->sum('amount_cents') - $salary - $short + $income;
-        $summary = ['إجمالي المبيعات' => $s['sales'], 'الخصومات' => $s['discounts'], 'صافي المبيعات' => $s['sales'] - $s['discounts'], 'شحن العملاء' => $s['shipping'], 'تكلفة المنتجات' => $s['products'], 'المستلزمات' => $s['supplies'], 'الطباعة' => $s['printing'], 'الشحن والتكاليف المباشرة' => $s['direct'], 'عمولات الموظفين' => $s['commissions'], 'مجمل الربح' => $s['gross_profit'], 'المصروفات العامة' => (int) $expenses->sum('amount_cents'), 'الرواتب' => $salary, 'عجز العهد' => $short, 'الإيرادات الأخرى' => $income, 'صافي الربح' => (int) $net];
+        $summary = ['إجمالي المبيعات' => $s['sales'], 'الخصومات' => $s['discounts'], 'صافي المبيعات' => $s['sales'] - $s['discounts'], 'الشحن على العملاء' => $s['shipping'], 'تكلفة المنتجات' => $s['products'], 'المستلزمات' => $s['supplies'], 'الطباعة' => $s['printing'], 'شحن الشركة ومصروفات الأوردرات' => $s['direct'], 'عمولات الموظفين' => $s['commissions'], 'مجمل الربح' => $s['gross_profit'], 'المصروفات العامة' => (int) $expenses->sum('amount_cents'), 'الرواتب' => $salary, 'عجز العهد' => $short, 'الإيرادات الأخرى' => $income, 'صافي الربح' => (int) $net];
         $partners = Partner::where('is_active', true)->orderBy('id')->get();
         $shares = [];
         $allocated = 0;
@@ -134,7 +135,9 @@ class ReportService
         $pending = (int) LedgerTransaction::effective()->whereIn('type', ['expense', 'partner_paid_expense'])->whereIn('customer_order_id', $pendingIds)->sum('amount_cents') + (int) SupplierBill::whereIn('customer_order_id', clone $pendingIds)->sum('amount_cents');
         $explanation = [['البند' => 'تكاليف طلبات لم تسلم بعد', 'المبلغ' => $pending], ['البند' => 'الفلوس مع أراميكس', 'المبلغ' => array_sum(array_intersect_key(app(BalanceService::class)->allBalances($to), Account::where('type', 'courier')->pluck('id')->flip()->all()))], ['البند' => 'المشتريات خلال الشهر', 'المبلغ' => (int) Purchase::whereDateBetween('occurred_on', [$from, $to])->sum('total_cents')], ['البند' => 'مسحوبات الشركاء', 'المبلغ' => (int) LedgerTransaction::effective()->where('type', 'partner_withdrawal')->whereDateBetween('occurred_on', [$from, $to])->sum('amount_cents')]];
 
-        return ['title' => 'الأرباح والخسائر', 'period' => $month, 'summary' => $summary, 'money_summary' => array_keys($summary), 'sections' => ['المؤشرات' => $indicators, 'المبيعات اليومية' => $daily, 'المصروفات حسب التصنيف' => $categories, 'نصيب الشركاء' => $shares, 'الأكثر مبيعًا' => $tops, 'مصادر الطلبات' => $sources, 'الإعلانات حسب المنصة' => $ads, 'مطابقة الخزنة' => $cash, 'فروق النقدية عن الربح' => $explanation], 'money_columns' => ['المبلغ', 'نصيب الربح', 'المبيعات', 'تكلفة الطلب', 'أول المدة', 'الداخل', 'الخارج', 'آخر المدة'], 'chart' => $daily];
+        $warnings = $this->costWarnings($s['missing_cost'], 'اتسلم الشهر ده', (clone $base)->whereIn('type', ['expense', 'partner_paid_expense']));
+
+        return ['title' => 'الأرباح والخسائر', 'period' => $month, 'warnings' => $warnings, 'summary' => $summary, 'money_summary' => array_keys($summary), 'sections' => ['المؤشرات' => $indicators, 'المبيعات اليومية' => $daily, 'المصروفات حسب التصنيف' => $categories, 'نصيب الشركاء' => $shares, 'الأكثر مبيعًا' => $tops, 'مصادر الطلبات' => $sources, 'الإعلانات حسب المنصة' => $ads, 'مطابقة الخزنة' => $cash, 'فروق النقدية عن الربح' => $explanation], 'money_columns' => ['المبلغ', 'نصيب الربح', 'المبيعات', 'تكلفة الطلب', 'أول المدة', 'الداخل', 'الخارج', 'آخر المدة'], 'chart' => $daily];
     }
 
     /**
@@ -158,12 +161,17 @@ class ReportService
         foreach ($open as $order) {
             $p = $finance->profitability($order);
             $guess = 0;
-            if ($order->delivery_method === 'aramex' && ! $finance->courierCost($order)) {
+            $paidCourier = $finance->courierCost($order);
+            if ($order->delivery_method === 'aramex' && ! $paidCourier && ! $order->courier_cost_cents) {
                 $guess = $courierGuess;
                 $t['guessed']++;
             }
+            // Typed but not paid yet (the order hasn't shipped): it is still money to go out.
+            if (! $paidCourier && $order->courier_cost_cents) {
+                $t['courier'] += (int) $order->courier_cost_cents;
+            }
             $profit = $p['profit'] - $guess;
-            $rows[] = ['الطلب' => $order->code.' · '.$order->customer_name, 'الحالة' => CustomerOrder::STATUSES[$order->status] ?? $order->status, 'ميعاد التسليم' => $order->delivery_date?->format('d/m/Y') ?? '—', 'العميل هيدفع' => $order->total_cents, 'باقي تحصيله' => $order->balance_cents, 'التكلفة' => $p['products'] + $p['supplies'] + $p['printing'] + $p['direct'] + $p['commission'] + $guess, 'منها شحن أراميكس' => $guess ? Money::number($guess).' (متوقع)' : ($p['direct'] ? 'متسجل' : '—'), 'الربح' => $profit];
+            $rows[] = ['الطلب' => $order->code.' · '.$order->customer_name, 'الحالة' => CustomerOrder::STATUSES[$order->status] ?? $order->status, 'ميعاد التسليم' => $order->delivery_date?->format('d/m/Y') ?? '—', 'العميل هيدفع' => $order->total_cents, 'باقي تحصيله' => $order->balance_cents, 'التكلفة' => $p['products'] + $p['supplies'] + $p['printing'] + $p['direct'] + $p['commission'] + $guess, 'منها شحن أراميكس' => $guess ? Money::number($guess).' (متوقع)' : ($order->courier_cost_cents ? Money::number($order->courier_cost_cents).($paidCourier ? ' (اتدفع)' : ' (لسه)') : '—'), 'الربح' => $profit];
             $t['revenue'] += $order->total_cents;
             $t['remaining'] += $order->balance_cents;
             $t['profit'] += $profit;
@@ -211,7 +219,7 @@ class ReportService
             ['البند' => 'الفلوس اللي معاك دلوقتي (كل الحسابات والعهد)', 'المبلغ' => $cashNow],
             ['البند' => '+ فلوس مع أراميكس لسه ماتحولتلكش', 'المبلغ' => $withCourier],
             ['البند' => '+ باقي فلوس الأوردرات المفتوحة (بعد العربون)', 'المبلغ' => $t['remaining']],
-            ['البند' => '− شحن أراميكس للأوردرات اللي لسه ماتشحنتش (متوقع)', 'المبلغ' => -$t['courier']],
+            ['البند' => '− شحن أراميكس للأوردرات اللي لسه ماتشحنتش', 'المبلغ' => -$t['courier']],
             ['البند' => '− بضاعة ناقصة لازم تشتريها للأوردرات', 'المبلغ' => -$toBuy],
             ['البند' => '− عليك للموردين والمطابع', 'المبلغ' => -($suppliers + $t['print_unbilled'])],
             ['البند' => '− عمولات الموظفين (المستحقة + على الأوردرات المفتوحة)', 'المبلغ' => -($unpaidCommission + $openCommission)],
@@ -234,8 +242,135 @@ class ReportService
             'sections' => ['هتكسب ولا هتخسر؟' => $profitRows, 'هيبقى معاك كام فلوس؟' => $cashRows, 'الأوردرات المفتوحة' => $rows],
             'money_columns' => ['المبلغ', 'العميل هيدفع', 'باقي تحصيله', 'التكلفة', 'الربح'],
             'verdict' => ['text' => $verdict, 'tone' => $expected >= 0 ? 'success' : 'danger'],
+            'warnings' => $this->costWarnings(collect($open)->filter(fn ($o) => $o->items()->whereNull('unit_cost_cents')->exists())->count(), 'مفتوح', LedgerTransaction::whereRaw('1 = 0')),
             'assumptions' => ['courier' => $courierGuess, 'courier_average' => $average, 'guessed' => $t['guessed'], 'expenses' => $otherExpenses],
             'note' => 'الربح غير الفلوس: البضاعة اللي اشتريتها قبل كده بتتحسب تكلفة في الربح لكن فلوسها خرجت خلاص. التكاليف بأسعار التكلفة الحالية أو اللي كتبتها على الأوردر. عمولة أراميكس على تحويل التحصيل ومسحوبات الشركاء مش داخلين.',
+        ];
+    }
+
+    /**
+     * What would make a profit figure wrong: delivered orders with a line whose cost was never typed,
+     * and printing or shipping booked as a general expense while orders already carry those costs.
+     */
+    private function costWarnings(int $missing, string $when, $generalExpenses): array
+    {
+        $warnings = [];
+        if ($missing) {
+            $warnings[] = "⚠ {$missing} أوردر {$when} فيه بنود من غير تكلفة — الربح هنا أكبر من الحقيقي. افتحهم من الطلبات (فلتر \"ناقصها تكلفة\") واكتب التكلفة.";
+        }
+        $categories = LedgerCategory::whereIn('key', ['printing', 'shipping'])->pluck('id');
+        $double = (int) (clone $generalExpenses)->whereIn('ledger_category_id', $categories)->sum('amount_cents');
+        if ($double) {
+            $warnings[] = '⚠ فيه '.Money::number($double).' ج.م مصروفات طباعة أو شحن متسجلة كمصروف عام (مش على أوردر). لو دي تكلفة أوردرات إنت كاتب تكلفتها في الأوردر نفسه، كده بتتخصم مرتين — اعكسها من سجل الحركات.';
+        }
+
+        return $warnings;
+    }
+
+    /**
+     * Profit of each order on its own and the total: delivered in a period, every order, the last N, or chosen ones.
+     * Open orders can be added as an estimate. In a period, the general expenses and salaries of that period come off too.
+     */
+    public function ordersProfit(array $f): array
+    {
+        $scope = $f['scope'] ?? 'period';
+        $from = $f['from'] ?? substr(CairoDate::today(), 0, 8).'01';
+        $to = $f['to'] ?? CairoDate::today();
+        $open = (bool) ($f['include_open'] ?? false);
+        $q = CustomerOrder::query()->whereNull('cancelled_at')->with('items');
+        $label = '';
+        switch ($scope) {
+            case 'all':
+                $label = 'كل الأوردرات';
+                break;
+            case 'last':
+                $count = max(1, min(1000, (int) ($f['last'] ?? 10)));
+                $q->whereIn('id', CustomerOrder::whereNull('cancelled_at')->when(! $open, fn ($x) => $x->whereNotNull('delivered_on'))->latest('id')->limit($count)->pluck('id'));
+                $label = 'آخر '.$count.' أوردر';
+                break;
+            case 'orders':
+                $ids = [];
+                foreach (preg_split('/[\s,،]+/u', (string) ($f['orders'] ?? ''), -1, PREG_SPLIT_NO_EMPTY) as $part) {
+                    if (preg_match('/^(?:ROK-)?0*(\d+)\s*-\s*(?:ROK-)?0*(\d+)$/i', $part, $m)) {
+                        $ids = array_merge($ids, range(min($m[1], $m[2]), min(max($m[1], $m[2]), min($m[1], $m[2]) + 999)));
+                    } elseif (preg_match('/^(?:ROK-)?0*(\d+)$/i', $part, $m)) {
+                        $ids[] = (int) $m[1];
+                    }
+                }
+                $q->whereIn('id', $ids ?: [0]);
+                $label = 'أوردرات مختارة';
+                $open = true;
+                break;
+            default:
+                $scope = 'period';
+                $q->where(fn ($x) => $x->whereDateBetween('delivered_on', [$from, $to])->when($open, fn ($y) => $y->orWhere(fn ($z) => $z->whereNull('delivered_on')->whereDate('created_at', '>=', $from)->whereDate('created_at', '<=', $to))));
+                $label = 'من '.CarbonImmutable::parse($from)->format('d/m/Y').' لـ '.CarbonImmutable::parse($to)->format('d/m/Y');
+        }
+        if (! $open && $scope !== 'orders') {
+            $q->whereNotNull('delivered_on');
+        }
+        $finance = app(OrderFinanceService::class);
+        $rows = [];
+        $t = ['count' => 0, 'revenue' => 0, 'products' => 0, 'printing' => 0, 'supplies' => 0, 'direct' => 0, 'commission' => 0, 'profit' => 0, 'missing' => 0, 'open' => 0];
+        foreach ($q->orderBy('delivered_on')->orderBy('id')->limit(3000)->get() as $order) {
+            $p = $finance->profitability($order);
+            $t['count']++;
+            foreach (['revenue', 'products', 'printing', 'supplies', 'direct', 'commission', 'profit'] as $k) {
+                $t[$k] += $p[$k];
+            }
+            $t['missing'] += $p['missing'] ? 1 : 0;
+            $t['open'] += $order->delivered_on ? 0 : 1;
+            $rows[] = ['الطلب' => $order->code.' · '.$order->customer_name, 'اتسلم' => $order->delivered_on?->format('d/m/Y') ?? 'لسه ('.(CustomerOrder::STATUSES[$order->status] ?? $order->status).')', 'العميل دفع' => $p['revenue'], 'المنتجات' => $p['products'], 'الطباعة' => $p['printing'], 'المستلزمات' => $p['supplies'], 'الشحن ومصروفاته' => $p['direct'], 'العمولة' => $p['commission'], 'الربح' => $p['profit'], 'ملاحظة' => $p['missing'] ? '⚠ '.$p['missing'].' بند من غير تكلفة' : '—'];
+        }
+        $summary = [
+            'ربح الأوردرات' => $t['profit'],
+            'العملاء دفعوا' => $t['revenue'],
+            'التكلفة' => $t['revenue'] - $t['profit'],
+            'متوسط ربح الأوردر' => $t['count'] ? Money::divide($t['profit'], $t['count']) : 0,
+            'عدد الأوردرات' => $t['count'],
+            'هامش الربح %' => $t['revenue'] ? Money::number(Money::divide($t['profit'] * 10000, $t['revenue'])) : '0',
+        ];
+        $calc = [
+            ['البند' => 'العملاء دفعوا (شامل الشحن عليهم)', 'المبلغ' => $t['revenue']],
+            ['البند' => '− تكلفة المنتجات', 'المبلغ' => -$t['products']],
+            ['البند' => '− الطباعة', 'المبلغ' => -$t['printing']],
+            ['البند' => '− مستلزمات التغليف', 'المبلغ' => -$t['supplies']],
+            ['البند' => '− شركة الشحن ومصروفات الأوردرات', 'المبلغ' => -$t['direct']],
+            ['البند' => '− عمولات الموظفين', 'المبلغ' => -$t['commission']],
+            ['البند' => '= ربح الأوردرات', 'المبلغ' => $t['profit']],
+        ];
+        $general = LedgerTransaction::effective()->whereNull('customer_order_id')->whereDateBetween('occurred_on', [$from, $to]);
+        if ($scope === 'period') {
+            $commissionCategory = (int) LedgerCategory::where('key', 'commissions')->value('id');
+            $expenses = (int) (clone $general)->whereIn('type', ['expense', 'partner_paid_expense'])->where(fn ($x) => $x->whereNull('ledger_category_id')->orWhere('ledger_category_id', '!=', $commissionCategory))->sum('amount_cents');
+            $salaries = (int) (clone $general)->whereIn('type', ['salary', 'advance_deduction'])->sum('amount_cents');
+            $short = (int) (clone $general)->where('type', 'custody_shortage')->sum('amount_cents');
+            $income = (int) (clone $general)->whereIn('type', ['other_income', 'custody_surplus'])->sum('amount_cents');
+            $net = $t['profit'] - $expenses - $salaries - $short + $income;
+            $calc[] = ['البند' => '− المصروفات العامة في الفترة', 'المبلغ' => -$expenses];
+            $calc[] = ['البند' => '− الرواتب في الفترة', 'المبلغ' => -$salaries];
+            if ($short) {
+                $calc[] = ['البند' => '− عجز العهد', 'المبلغ' => -$short];
+            }
+            if ($income) {
+                $calc[] = ['البند' => '+ إيرادات أخرى', 'المبلغ' => $income];
+            }
+            $calc[] = ['البند' => $net >= 0 ? '= صافي ربحك في الفترة' : '= صافي خسارتك في الفترة', 'المبلغ' => $net];
+            $summary = ['صافي الربح في الفترة' => $net] + $summary;
+        }
+        $warnings = $this->costWarnings($t['missing'], 'في التقرير', $scope === 'period' ? (clone $general)->whereIn('type', ['expense', 'partner_paid_expense']) : LedgerTransaction::whereRaw('1 = 0'));
+        if ($t['open']) {
+            $warnings[] = 'فيه '.$t['open'].' أوردر لسه ماتسلمش داخلين في الحسبة كربح متوقع.';
+        }
+        $money = ['ربح الأوردرات', 'العملاء دفعوا', 'التكلفة', 'متوسط ربح الأوردر', 'صافي الربح في الفترة'];
+
+        return [
+            'title' => 'أرباح الأوردرات', 'period' => $label, 'summary' => $summary, 'money_summary' => $money,
+            'sections' => ['الحسبة' => $calc, 'ربح كل أوردر' => $rows],
+            'money_columns' => ['المبلغ', 'العميل دفع', 'المنتجات', 'الطباعة', 'المستلزمات', 'الشحن ومصروفاته', 'العمولة', 'الربح'],
+            'warnings' => $warnings,
+            'filters' => ['scope' => $scope, 'from' => $from, 'to' => $to, 'last' => (int) ($f['last'] ?? 10), 'orders' => (string) ($f['orders'] ?? ''), 'include_open' => $open && $scope !== 'orders'],
+            'note' => 'الربح = اللي العميل دفعه − التكاليف اللي إنت كاتبها على كل أوردر. الأوردرات بتتحسب بتاريخ تسليمها.',
         ];
     }
 
@@ -287,13 +422,18 @@ class ReportService
                 break;
             case 'suppliers':$title = 'أرصدة الموردين';
                 foreach (Supplier::all() as $s) {
-                    $rows[] = ['المورد' => $s->name, 'الفواتير' => (int) $s->bills()->sum('amount_cents'), 'الرصيد' => app(PurchaseService::class)->supplierBalance($s->id)];
+                    $bills = (int) $s->bills()->sum('amount_cents');
+                    $balance = app(PurchaseService::class)->supplierBalance($s->id);
+                    $rows[] = ['المورد' => $s->name, 'الفواتير' => $bills, 'المدفوع' => $bills - $balance, 'الباقي عليك' => $balance];
                 }
                 break;
             case 'salaries':$title = 'الرواتب والسلف';
+                $commissionCategory = (int) LedgerCategory::where('key', 'commissions')->value('id');
                 foreach (Employee::all() as $e) {
                     $q = LedgerTransaction::effective()->where('employee_id', $e->id)->where('period_month', $month);
-                    $rows[] = ['الموظف' => $e->name, 'المدفوع' => (int) (clone $q)->where('type', 'salary')->sum('amount_cents'), 'خصم السلف' => (int) (clone $q)->where('type', 'advance_deduction')->sum('amount_cents'), 'السلف المفتوحة' => $balances->employeePosition($e)];
+                    $paid = (int) (clone $q)->where('type', 'salary')->sum('amount_cents');
+                    $deducted = (int) (clone $q)->where('type', 'advance_deduction')->sum('amount_cents');
+                    $rows[] = ['الموظف' => $e->name, 'الراتب الشهري' => (int) $e->monthly_salary_cents, 'المدفوع' => $paid, 'خصم السلف' => $deducted, 'الباقي من الراتب' => max(0, (int) $e->monthly_salary_cents - $paid - $deducted), 'عمولات اتصرفت' => (int) LedgerTransaction::effective()->where('employee_id', $e->id)->where('type', 'expense')->where('ledger_category_id', $commissionCategory)->where('period_month', $month)->sum('amount_cents'), 'السلف المفتوحة' => $balances->employeePosition($e)];
                 }
                 break;
             case 'custody':$title = 'تقرير العهد';
@@ -312,6 +452,6 @@ class ReportService
             $sections['استهلاك الأصناف'] = StockMovement::with('product')->whereNotNull('customer_order_id')->whereDateBetween('occurred_on', [$from, $to])->get()->groupBy('product_id')->map(fn ($g) => ['الصنف' => $g->first()->product?->name, 'صافي الكمية المستهلكة' => -(int) $g->sum('quantity')])->values()->all();
         }
 
-        return ['title' => $title, 'period' => $month, 'summary' => [], 'money_summary' => [], 'sections' => $sections, 'money_columns' => ['سعر التكلفة', 'المتوقع', 'المستلم', 'العمولة', 'الزيادة', 'المساهمات', 'المصروفات الشخصية', 'المسحوبات', 'صافي الفترة', 'الصافي التراكمي', 'قيمة المخزون', 'المبلغ', 'الفواتير', 'الرصيد', 'المدفوع', 'خصم السلف', 'السلف المفتوحة', 'النقدية']];
+        return ['title' => $title, 'period' => $month, 'summary' => [], 'money_summary' => [], 'sections' => $sections, 'money_columns' => ['سعر التكلفة', 'المتوقع', 'المستلم', 'العمولة', 'الزيادة', 'المساهمات', 'المصروفات الشخصية', 'المسحوبات', 'صافي الفترة', 'الصافي التراكمي', 'قيمة المخزون', 'المبلغ', 'الفواتير', 'الرصيد', 'الباقي عليك', 'المدفوع', 'خصم السلف', 'السلف المفتوحة', 'النقدية', 'الراتب الشهري', 'الباقي من الراتب', 'عمولات اتصرفت']];
     }
 }

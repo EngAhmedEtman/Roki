@@ -94,6 +94,7 @@ class OrderFinanceService
                 $this->ledger->record($courier ? 'courier_receivable' : 'order_payment', ['customer_order_id' => $order->id, 'amount_cents' => $remaining, 'to_account_id' => (int) $account, 'occurred_on' => $date, 'idempotency_key' => $key]);
             }
             $order->forceFill(['status' => 'delivered', 'delivered_on' => $date, 'courier_account_id' => $courier ? $account : null, 'collected_at' => $courier && $remaining > 0 ? null : now()])->save();
+            $this->syncCourierCost($order, $date);
             $this->recalculate($order);
             ActivityLogger::log('order.delivered', $order);
         });
@@ -184,6 +185,65 @@ class OrderFinanceService
         }
     }
 
+    /** Shipped, delivered or completed: the order has left and the courier has been paid. */
+    public function hasShipped(CustomerOrder $order): bool
+    {
+        return $order->delivered_on !== null || in_array($order->status, ['shipped', 'delivered', 'completed'], true);
+    }
+
+    /**
+     * Keep what the courier will charge on the order. Nothing leaves an account until the order ships;
+     * an empty amount means "none". Once shipped, changing it adjusts the recorded payment.
+     */
+    public function planCourierCost(CustomerOrder $order, ?int $cents, ?int $account, ?string $date = null): void
+    {
+        if ($cents && ! $account) {
+            throw ValidationException::withMessages(['courier_cost_account_id' => 'حدد هتدفع شحن أراميكس من أنهي حساب.']);
+        }
+        $order->forceFill(['courier_cost_cents' => $cents ?: null, 'courier_cost_account_id' => $cents ? $account : null])->save();
+        $this->syncCourierCost($order, $date, true);
+    }
+
+    /** Pays the planned courier cost when the order has shipped, and gives back any payment made before it did. */
+    public function syncCourierCost(CustomerOrder $order, ?string $date = null, bool $explicit = false): void
+    {
+        if ($order->cancelled_at) {
+            return;
+        }
+        if ($this->hasShipped($order)) {
+            if ($explicit || $order->courier_cost_cents) {
+                $this->setCourierCost($order, (int) $order->courier_cost_cents, $order->courier_cost_account_id, $date);
+            }
+        } elseif ($old = $this->courierCost($order)) {
+            $this->ledger->reverse($old, 'الأوردر لسه ماتشحنش — الشحن بيتخصم وقت الشحن');
+        }
+    }
+
+    /** One-off: remember every recorded courier cost on its order, and refund the ones paid before shipping. */
+    public function planExistingCourierCosts(): int
+    {
+        $refunded = 0;
+        $category = LedgerCategory::where('key', 'shipping')->value('id');
+        $rows = LedgerTransaction::effective()->where('type', 'expense')->where('ledger_category_id', $category)->whereNotNull('customer_order_id')->get();
+        foreach ($rows as $row) {
+            $order = CustomerOrder::withTrashed()->find($row->customer_order_id);
+            if (! $order) {
+                continue;
+            }
+            $order->forceFill(['courier_cost_cents' => $row->amount_cents, 'courier_cost_account_id' => $row->from_account_id])->saveQuietly();
+            if (! $order->cancelled_at && ! $this->hasShipped($order)) {
+                try {
+                    $this->ledger->reverse($row, 'الأوردر لسه ماتشحنش — الشحن بيتخصم وقت الشحن');
+                    $refunded++;
+                } catch (\Throwable $e) {
+                    report($e); // A locked month keeps its entry; the owner can fix it from the order.
+                }
+            }
+        }
+
+        return $refunded;
+    }
+
     public function courierCost(CustomerOrder $order): ?LedgerTransaction
     {
         return $order->transactions()->effective()->where('type', 'expense')->whereHas('category', fn ($q) => $q->where('key', 'shipping'))->first();
@@ -198,6 +258,10 @@ class OrderFinanceService
         // Cards and stickers cost what their lines say, whether or not a print shop was picked for the bill.
         $print = (int) $order->print_cost_cents ?: (int) SupplierBill::where('customer_order_id', $order->id)->where('type', 'print')->sum('amount_cents');
         $direct = (int) $order->transactions()->effective()->whereIn('type', ['expense', 'partner_paid_expense'])->sum('amount_cents');
+        // Before shipping, the planned courier cost counts in the order's profit without leaving any account.
+        if ($order->courier_cost_cents && ! $this->courierCost($order)) {
+            $direct += (int) $order->courier_cost_cents;
+        }
 
         $commission = (int) ($order->commission_cents ?? ($order->delivered_on ? 0 : (app(CommissionService::class)->calculate($order) ?? 0)));
 

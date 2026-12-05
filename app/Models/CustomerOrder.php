@@ -29,6 +29,11 @@ class CustomerOrder extends Model
     }
 
     /** Orders an employee works on: the ones they took (sales) or deliver themselves. */
+    public function courierCostAccount()
+    {
+        return $this->belongsTo(Account::class, 'courier_cost_account_id');
+    }
+
     /** Orders with a line whose cost was never typed: their profit is overstated until it is. */
     public function scopeMissingItemCost($query)
     {

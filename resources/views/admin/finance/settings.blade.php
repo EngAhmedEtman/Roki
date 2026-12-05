@@ -2,7 +2,7 @@
     <form method="post" action="{{ route('admin.finance.settings') }}" id="finance-settings-form">
         @csrf
         <div class="form-grid">
-            <x-ui.select name="default_print_supplier_id" label="المطبعة الافتراضية" :options="\App\Models\Supplier::where('type', 'print')->where('is_active', true)->pluck('name', 'id')" :value="$settings['default_print_supplier_id'] ?? ''" placeholder="بدون" hint="فاتورة الطباعة بتتسجل عليها تلقائياً." />
+            <x-ui.select name="default_print_supplier_id" label="المطبعة الافتراضية" :options="\App\Models\Supplier::where('type', 'print')->where('is_active', true)->pluck('name', 'id')" :value="$settings['default_print_supplier_id'] ?? ''" placeholder="بدون" hint="تكلفة الكروت والاستيكرات اللي بتكتبها في الأوردر بتتسجل دين للمطبعة دي، وتسددها من صفحة الموردين." />
             <x-ui.select name="default_courier_account_id" label="حساب أراميكس" :options="\App\Models\Account::where('type', 'courier')->where('is_active', true)->pluck('name', 'id')" :value="$settings['default_courier_account_id'] ?? ''" placeholder="الافتراضي" />
             <x-ui.input type="number" name="courier_aging_warn_days" label="نبّهني لو أراميكس متأخرة أكتر من (يوم)" :value="$settings['courier_aging_warn_days'] ?? 5" min="1" max="365" required />
         </div>

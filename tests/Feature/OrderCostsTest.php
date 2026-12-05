@@ -181,4 +181,75 @@ class OrderCostsTest extends TestCase
         $this->get('/admin/orders/'.$order->id.'/edit')->assertOk()->assertSee('مكلفني القطعة');
         $this->assertSame([], app(LedgerVerifier::class)->errors());
     }
+
+    public function test_shipping_cost_leaves_the_account_only_when_the_order_ships_and_early_charges_are_refunded(): void
+    {
+        $this->post('/admin/orders', $this->payload([['kind' => 'product', 'title' => 'بوكس', 'quantity' => 1, 'unit_price' => '300', 'unit_cost' => '100']], ['actual_shipping' => '45', 'shipping_account_id' => $this->cash->id]))->assertSessionHasNoErrors();
+        $order = CustomerOrder::firstOrFail();
+        $finance = app(OrderFinanceService::class);
+        $balances = app(BalanceService::class);
+
+        // Typed, counted in the order's profit, but nothing has left the account yet.
+        $this->assertSame(500000, $balances->accountBalance($this->cash));
+        $this->assertSame(4500, $order->courier_cost_cents);
+        $this->assertSame(36000 - 10000 - 4500, $finance->profitability($order)['profit']);
+        $this->get('/admin/orders/'.$order->id)->assertOk()->assertSee('لما تعلّم الأوردر');
+
+        // Shipping pays it.
+        $this->post('/admin/orders/'.$order->id.'/status', ['status' => 'shipped', 'occurred_on' => CairoDate::today(), 'idempotency_key' => (string) Str::uuid()])->assertSessionHasNoErrors();
+        $this->assertSame(500000 - 4500, $balances->accountBalance($this->cash));
+        $this->assertSame(36000 - 10000 - 4500, $finance->profitability($order->fresh())['profit'], 'Counted once after paying.');
+
+        // An order charged the old way before shipping gets its money back.
+        $this->post('/admin/orders', $this->payload([['kind' => 'product', 'title' => 'كارت', 'quantity' => 1, 'unit_price' => '100', 'unit_cost' => '10']]))->assertSessionHasNoErrors();
+        $early = CustomerOrder::latest('id')->firstOrFail();
+        app(LedgerService::class)->record('expense', ['customer_order_id' => $early->id, 'ledger_category_id' => \App\Models\LedgerCategory::where('key', 'shipping')->value('id'), 'from_account_id' => $this->cash->id, 'amount_cents' => 6000, 'occurred_on' => CairoDate::today()]);
+        $this->assertSame(500000 - 4500 - 6000, $balances->accountBalance($this->cash));
+        $this->assertSame(1, $finance->planExistingCourierCosts());
+        $this->assertSame(500000 - 4500, $balances->accountBalance($this->cash));
+        $this->assertSame(6000, $early->fresh()->courier_cost_cents);
+        $this->assertSame(4500, $order->fresh()->courier_cost_cents, 'Shipped orders keep their payment.');
+        $this->assertSame([], app(LedgerVerifier::class)->errors());
+    }
+
+    public function test_orders_profit_report_by_period_all_last_and_chosen_orders(): void
+    {
+        $finance = app(OrderFinanceService::class);
+        $today = CairoDate::today();
+        // A: 300 + 60 − 100 = 260.  B: 500 + 60 − 200 = 360.  C: open, 200 + 60 − 50 = 210.  D: delivered, cost never typed.
+        foreach ([['300', '100'], ['500', '200'], ['200', '50'], ['400', '']] as [$price, $cost]) {
+            $this->post('/admin/orders', $this->payload([['kind' => 'product', 'title' => 'بوكس', 'quantity' => 1, 'unit_price' => $price, 'unit_cost' => $cost]]))->assertSessionHasNoErrors();
+        }
+        [$a, $b, $c, $d] = CustomerOrder::orderBy('id')->get()->all();
+        foreach ([$a, $b, $d] as $order) {
+            $finance->markDelivered($order, $today);
+        }
+        // A printing bill booked as a general expense on top of the orders' own print costs.
+        app(LedgerService::class)->record('expense', ['from_account_id' => $this->cash->id, 'ledger_category_id' => \App\Models\LedgerCategory::where('key', 'printing')->value('id'), 'amount_cents' => 5000, 'occurred_on' => $today]);
+        $reports = app(ReportService::class);
+
+        $period = $reports->ordersProfit(['scope' => 'period', 'from' => substr($today, 0, 8).'01', 'to' => $today]);
+        $this->assertSame(3, $period['summary']['عدد الأوردرات']);
+        $this->assertSame(26000 + 36000 + 46000, $period['summary']['ربح الأوردرات']);
+        $this->assertSame(26000 + 36000 + 46000 - 5000, $period['summary']['صافي الربح في الفترة']);
+        $this->assertCount(2, $period['warnings'], 'Missing cost and the general printing expense are both flagged.');
+
+        $this->assertSame(26000 + 36000, $reports->ordersProfit(['scope' => 'orders', 'orders' => $a->code.', '.$b->id])['summary']['ربح الأوردرات']);
+        $this->assertSame(26000 + 36000 + 21000, $reports->ordersProfit(['scope' => 'orders', 'orders' => $a->id.'-'.$c->id])['summary']['ربح الأوردرات']);
+        $this->assertSame(46000, $reports->ordersProfit(['scope' => 'last', 'last' => 1])['summary']['ربح الأوردرات'], 'Last delivered one.');
+        $all = $reports->ordersProfit(['scope' => 'all', 'include_open' => true]);
+        $this->assertSame(4, $all['summary']['عدد الأوردرات']);
+        $this->assertSame(26000 + 36000 + 21000 + 46000, $all['summary']['ربح الأوردرات']);
+
+        // The monthly report flags the same problems.
+        $this->assertCount(2, $reports->monthly(substr($today, 0, 7))['warnings']);
+
+        foreach (['', '?scope=all&include_open=1', '?scope=last&last=2', '?scope=orders&orders=1,2'] as $query) {
+            $this->get('/admin/reports/orders'.$query)->assertOk()->assertSee('ربح كل أوردر');
+        }
+        $this->get('/admin/reports')->assertOk()->assertSee('أرباح الأوردرات');
+        Employee::create(['name' => 'موظف', 'monthly_salary_cents' => 100000]);
+        $this->get('/admin/reports/salaries')->assertOk()->assertSee('عمولات اتصرفت');
+        $this->get('/admin/reports/monthly')->assertOk()->assertSee('بتتخصم مرتين');
+    }
 }

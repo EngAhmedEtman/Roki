@@ -41,15 +41,4 @@
         </template>
     </details>
 
-    @can('orders.edit_costs')
-        <details class="order-item-options mt-2">
-            <summary>المطبعة (فاتورة طباعة الكروت والاستيكرات)</summary>
-            <div class="orders-fields order-customer-fields mt-2">
-                <label>المطبعة<select name="print_supplier_id"><option value="">المطبعة الافتراضية</option>@foreach(\App\Models\Supplier::where('is_active', true)->where('type', 'print')->get() as $p)<option value="{{ $p->id }}" @selected(old('print_supplier_id', $order->print_supplier_id) == $p->id)>{{ $p->name }}</option>@endforeach</select></label>
-                @if($order->exists)
-                    <div class="order-line-amount"><span>تكلفة الطباعة الحالية</span><output>{{ \App\Models\CustomerOrder::money((int) $order->print_cost_cents) }}</output><small>مجموع تكلفة كل كارت واستيكر في البنود.</small></div>
-                @endif
-            </div>
-        </details>
-    @endcan
 </section>

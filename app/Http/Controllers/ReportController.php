@@ -10,21 +10,22 @@ use Illuminate\Support\Facades\Gate;
 
 class ReportController extends Controller
 {
-    public const ABILITIES = ['daily' => 'reports.daily', 'monthly' => 'reports.profit', 'forecast' => 'reports.profit', 'partners' => 'reports.partners', 'courier' => 'courier.view', 'inventory' => 'inventory.view_costs', 'custody' => 'custody.manage', 'suppliers' => 'suppliers.view', 'salaries' => 'salaries.pay'];
+    public const ABILITIES = ['orders' => 'reports.profit', 'daily' => 'reports.daily', 'monthly' => 'reports.profit', 'forecast' => 'reports.profit', 'partners' => 'reports.partners', 'courier' => 'courier.view', 'inventory' => 'inventory.view_costs', 'custody' => 'custody.manage', 'suppliers' => 'suppliers.view', 'salaries' => 'salaries.pay'];
 
     private function data(Request $r, string $kind, ReportService $s): array
     {
         abort_unless(isset(self::ABILITIES[$kind]), 404);
         Gate::authorize(self::ABILITIES[$kind]);
-        $d = $r->validate(['date' => 'nullable|date_format:Y-m-d', 'month' => 'nullable|date_format:Y-m', 'courier' => ['nullable', 'regex:/^\d{1,8}(\.\d{1,2})?$/D'], 'expenses' => ['nullable', 'regex:/^\d{1,8}(\.\d{1,2})?$/D']]);
+        $d = $r->validate(['date' => 'nullable|date_format:Y-m-d', 'month' => 'nullable|date_format:Y-m', 'courier' => ['nullable', 'regex:/^\d{1,8}(\.\d{1,2})?$/D'], 'expenses' => ['nullable', 'regex:/^\d{1,8}(\.\d{1,2})?$/D'], 'scope' => 'nullable|in:period,all,last,orders', 'from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d|after_or_equal:from', 'last' => 'nullable|integer|min:1|max:1000', 'orders' => 'nullable|string|max:2000', 'include_open' => 'nullable|boolean']);
 
         return match ($kind) {
-            'daily' => $s->daily($d['date'] ?? CairoDate::today()),'monthly' => $s->monthly($d['month'] ?? substr(CairoDate::today(), 0, 7)),'forecast' => $s->forecast($d['month'] ?? substr(CairoDate::today(), 0, 7), isset($d['courier']) ? Money::parse($d['courier']) : null, isset($d['expenses']) ? Money::parse($d['expenses']) : 0),default => $s->supplemental($kind, $d['month'] ?? substr(CairoDate::today(), 0, 7))
+            'orders' => $s->ordersProfit($d),'daily' => $s->daily($d['date'] ?? CairoDate::today()),'monthly' => $s->monthly($d['month'] ?? substr(CairoDate::today(), 0, 7)),'forecast' => $s->forecast($d['month'] ?? substr(CairoDate::today(), 0, 7), isset($d['courier']) ? Money::parse($d['courier']) : null, isset($d['expenses']) ? Money::parse($d['expenses']) : 0),default => $s->supplemental($kind, $d['month'] ?? substr(CairoDate::today(), 0, 7))
         };
     }
 
     /** One place to pick a report; each report opens on its own page. */
     public const CATALOG = [
+        'orders' => ['أرباح الأوردرات', 'ربح كل أوردر وإجمالي ربحك: في فترة تختارها، أو كل الأوردرات، أو آخر كام أوردر، أو أوردرات بعينها.', 'receipt', 'success'],
         'daily' => ['التقرير اليومي', 'الداخل والخارج من كل حساب في يوم، والطلبات الجديدة والمسلمة.', 'calendar-days', 'info'],
         'monthly' => ['الأرباح والخسائر', 'مبيعات الشهر وتكلفتها والمصروفات وصافي الربح ونصيب الشركاء.', 'chart-column', 'success'],
         'forecast' => ['لو كل حاجة اتنفذت', 'لو كل الأوردرات المفتوحة اتسلمت واتحصلت: هتبقى كسبان ولا خسران، وهيبقى معاك كام فلوس.', 'telescope', 'violet'],

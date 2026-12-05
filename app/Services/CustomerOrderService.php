@@ -209,14 +209,18 @@ class CustomerOrderService
                     abort_unless(auth()->user()?->canReceiveInto($account), 403);
                     $finance->recordPayment($order, $paid, $account->id, CairoDate::today(), $data['idempotency_key']);
                 }
-                if (array_key_exists('actual_shipping', $data) && auth()->user()?->can('orders.edit_costs')) {
-                    $finance->setCourierCost($order, self::cents($data['actual_shipping'] ?? '0'), isset($data['shipping_account_id']) ? (int) $data['shipping_account_id'] : null, CairoDate::today());
-                }
                 if ($order->stock_deducted_at || in_array($desiredStatus, ['ready', 'shipped', 'delivered', 'completed'], true)) {
                     app(InventoryService::class)->deductForOrder($order);
                 }
                 if ($desiredStatus === 'delivered' && ! $order->delivered_on) {
                     $finance->markDelivered($order, CairoDate::today(), $data['payment_account_id'] ?? null);
+                }
+                // What the courier will charge is kept on the order; the money leaves only when it ships.
+                if (array_key_exists('actual_shipping', $data) && auth()->user()?->can('orders.edit_costs')) {
+                    $planned = ($data['actual_shipping'] ?? '') !== '' ? self::cents($data['actual_shipping']) : null;
+                    $finance->planCourierCost($order->refresh(), $planned, isset($data['shipping_account_id']) ? (int) $data['shipping_account_id'] : null, CairoDate::today());
+                } else {
+                    $finance->syncCourierCost($order->refresh(), CairoDate::today());
                 }
                 $finance->recalculate($order->refresh());
                 if ($existing) {

@@ -43,7 +43,12 @@ class OrderFinanceController extends Controller
             $s->assertMutable($order);
             // Shipping or delivering with Aramex is when the owner knows what Aramex charged for this order.
             if (in_array($d['status'], ['shipped', 'delivered'], true) && ($d['courier_cost'] ?? '') !== '' && $r->user()->can('orders.edit_costs')) {
-                $s->setCourierCost($order, Money::parse($d['courier_cost']), isset($d['courier_cost_account_id']) ? (int) $d['courier_cost_account_id'] : null, $d['occurred_on']);
+                $cents = Money::parse($d['courier_cost']);
+                $account = isset($d['courier_cost_account_id']) ? (int) $d['courier_cost_account_id'] : null;
+                if ($cents && ! $account) {
+                    throw ValidationException::withMessages(['courier_cost_account_id' => 'حدد دفعت شحن أراميكس من أنهي حساب.']);
+                }
+                $order->forceFill(['courier_cost_cents' => $cents ?: null, 'courier_cost_account_id' => $cents ? $account : null])->save();
             }
             if (! empty($d['account_id'])) {
                 $this->accountScope($r, (int) $d['account_id']);
@@ -78,7 +83,7 @@ class OrderFinanceController extends Controller
                 app(InventoryService::class)->deductForOrder($order);
             }
             if ($r->has('courier_cost')) {
-                $s->setCourierCost($order, ($d['courier_cost'] ?? null) === null ? 0 : Money::parse($d['courier_cost']), isset($d['courier_cost_account_id']) ? (int) $d['courier_cost_account_id'] : null, CairoDate::today());
+                $s->planCourierCost($order, ($d['courier_cost'] ?? null) === null ? null : Money::parse($d['courier_cost']), isset($d['courier_cost_account_id']) ? (int) $d['courier_cost_account_id'] : null, CairoDate::today());
             }
             $order->refresh()->increment('version');
             \App\Services\ActivityLogger::log('order.costs_updated', $order);
@@ -95,6 +100,8 @@ class OrderFinanceController extends Controller
         }
         app(InventoryService::class)->deductForOrder($order, $date);
         $order->update(['status' => $status]);
+        // Shipping is when the planned courier cost is actually paid.
+        app(OrderFinanceService::class)->syncCourierCost($order->refresh(), $date);
     }
 
     private function revert(OrderFinanceService $s, CustomerOrder $order, string $reason): void
