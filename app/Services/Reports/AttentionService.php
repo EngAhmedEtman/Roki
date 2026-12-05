@@ -28,7 +28,7 @@ class AttentionService
         };
         if ($user->can('orders.view')) {
             $q = CustomerOrder::whereDate('delivery_date', '<', $today)->whereNotIn('status', ['delivered', 'completed', 'cancelled']);
-            if ($user->restrictToOwnCustody()) {
+            if ($user->seesOnlyOwnOrders()) {
                 $q->forEmployee($user->employee?->id);
             }
             $add($q->count(), 'طلبات متأخرة', 'admin.orders.index');

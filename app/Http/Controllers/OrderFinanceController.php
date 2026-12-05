@@ -155,20 +155,20 @@ class OrderFinanceController extends Controller
     {
         $d = $r->validate(['q' => 'nullable|string|max:100']);
         $q = Customer::query();
-        if ($r->user()->restrictToOwnCustody()) {
+        if ($r->user()->seesOnlyOwnOrders()) {
             $q->whereHas('orders', fn ($q) => $q->forEmployee($r->user()->employee?->id));
         }
         if ($term = $d['q'] ?? null) {
             $q->where(fn ($q) => $q->where('phone', 'like', '%'.Customer::normalizePhone($term).'%')->orWhere('name', 'like', "%$term%"));
         }
 
-        return view('admin.orders.customers', ['customers' => $q->withCount(['orders' => fn ($o) => $o->when($r->user()->restrictToOwnCustody(), fn ($o) => $o->forEmployee($r->user()->employee?->id))])->withSum(['orders' => fn ($o) => $o->when($r->user()->restrictToOwnCustody(), fn ($o) => $o->forEmployee($r->user()->employee?->id))], 'total_cents')->latest('id')->paginate(30)]);
+        return view('admin.orders.customers', ['customers' => $q->withCount(['orders' => fn ($o) => $o->when($r->user()->seesOnlyOwnOrders(), fn ($o) => $o->forEmployee($r->user()->employee?->id))])->withSum(['orders' => fn ($o) => $o->when($r->user()->seesOnlyOwnOrders(), fn ($o) => $o->forEmployee($r->user()->employee?->id))], 'total_cents')->latest('id')->paginate(30)]);
     }
 
     public function customer(Request $r, Customer $customer)
     {
         $q = $customer->orders();
-        if ($r->user()->restrictToOwnCustody()) {
+        if ($r->user()->seesOnlyOwnOrders()) {
             $q->forEmployee($r->user()->employee?->id);
             abort_unless((clone $q)->exists(), 403);
         }
@@ -180,7 +180,7 @@ class OrderFinanceController extends Controller
     {
         $d = $r->validate(['phone' => 'required|string|max:30']);
         $q = Customer::where('phone', Customer::normalizePhone($d['phone']));
-        if ($r->user()->restrictToOwnCustody()) {
+        if ($r->user()->seesOnlyOwnOrders()) {
             $q->whereHas('orders', fn ($q) => $q->forEmployee($r->user()->employee?->id));
         }
         $c = $q->first();

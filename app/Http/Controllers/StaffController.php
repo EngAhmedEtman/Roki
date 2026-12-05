@@ -100,7 +100,7 @@ class StaffController extends Controller
         $data = $request->validate(['q' => 'required|string|min:2|max:100']);
         $q = $data['q'];
         $query = CustomerOrder::query();
-        if ($request->user()->restrictToOwnCustody()) {
+        if ($request->user()->seesOnlyOwnOrders()) {
             $query->forEmployee($request->user()->employee?->id);
         }
         $orders = $query->where(fn ($b) => $b->where('customer_name', 'like', "%$q%")->orWhere('phone', 'like', "%$q%")->orWhere('aramex_code', 'like', "%$q%")->orWhere('id', (int) preg_replace('/\D/', '', $q)))->limit(8)->get();

@@ -68,7 +68,7 @@
                                 @if($order->trashed())
                                     @can('orders.archive')<form method="POST" action="{{ route('admin.orders.restore', $order->id) }}">@csrf<button class="btn btn-soft btn-sm">استرجاع</button></form>@endcan
                                 @else
-                                    @can('orders.edit')<a class="btn btn-ghost btn-icon btn-sm" href="{{ route('admin.orders.edit', $order) }}" title="تعديل" aria-label="تعديل {{ $order->code }}"><i data-lucide="pencil"></i></a>@endcan
+                                    @if(auth()->user()->can('orders.edit') && auth()->user()->worksOnOrder($order))<a class="btn btn-ghost btn-icon btn-sm" href="{{ route('admin.orders.edit', $order) }}" title="تعديل" aria-label="تعديل {{ $order->code }}"><i data-lucide="pencil"></i></a>@endif
                                     <a class="btn btn-ghost btn-icon btn-sm" href="{{ route('admin.orders.show', $order) }}" title="التفاصيل" aria-label="تفاصيل {{ $order->code }}"><i data-lucide="chevron-left"></i></a>
                                 @endif
                             </td>

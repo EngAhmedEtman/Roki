@@ -42,6 +42,10 @@ class AppServiceProvider extends ServiceProvider
             if ($user->role?->key === 'owner') {
                 return true;
             }
+            // Viewing another employee's order: hide every action on it.
+            if (request()->attributes->get('order_view_only') && in_array($ability, ['orders.edit', 'orders.status', 'orders.payments', 'orders.archive', 'orders.revert_delivery'], true)) {
+                return false;
+            }
             if (in_array($ability, config('permissions.all'), true)) {
                 return in_array($ability, $user->role?->permissions ?? [], true);
             }

@@ -71,6 +71,23 @@ class User extends Authenticatable
         return $account->is_active && $account->type !== 'courier' && ($account->employee_id === null || $account->employee_id === $this->employee?->id);
     }
 
+    /** Employees see only the orders they took or deliver, unless allowed to see all orders. */
+    public function seesOnlyOwnOrders(): bool
+    {
+        return $this->restrictToOwnCustody() && ! $this->can('orders.view_all');
+    }
+
+    /** Whether the user may act on (edit, pay, change status of) this order, not only view it. */
+    public function worksOnOrder(\App\Models\CustomerOrder $order): bool
+    {
+        if (! $this->restrictToOwnCustody()) {
+            return true;
+        }
+        $mine = $this->employee?->id;
+
+        return $mine !== null && ($order->sales_employee_id === $mine || $order->delivery_employee_id === $mine);
+    }
+
     public function restrictToOwnCustody(): bool
     {
         return ($this->role?->key === 'employee' || $this->can('custody.own')) && ! $this->can('accounts.view');

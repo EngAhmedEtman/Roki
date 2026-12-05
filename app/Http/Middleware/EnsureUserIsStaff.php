@@ -15,9 +15,11 @@ class EnsureUserIsStaff
         abort_if($request->user()->restrictToOwnCustody() && ! $request->user()->employee, 403);
         if ($request->user()->restrictToOwnCustody()) {
             $order = $request->route('order');
-            if ($order instanceof CustomerOrder) {
-                $mine = $request->user()->employee?->id;
-                abort_unless($mine && ($order->delivery_employee_id === $mine || $order->sales_employee_id === $mine), 403);
+            if ($order instanceof CustomerOrder && ! $request->user()->worksOnOrder($order)) {
+                // Someone else's order: view only (when allowed to see all orders), never edit or act on it.
+                $viewing = $request->isMethod('GET') && in_array($request->route()?->getName(), ['admin.orders.show', 'admin.orders.files.download', 'admin.orders.files.preview'], true);
+                abort_unless($viewing && $request->user()->can('orders.view_all'), 403);
+                $request->attributes->set('order_view_only', true);
             }
         }
         $response = $next($request);

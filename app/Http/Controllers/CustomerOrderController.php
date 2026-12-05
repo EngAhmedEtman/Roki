@@ -18,7 +18,7 @@ class CustomerOrderController extends Controller
     {
         $filters = $request->validate(['q' => 'nullable|string|max:100', 'status' => ['nullable', Rule::in(array_keys(CustomerOrder::STATUSES))], 'archived' => 'nullable|boolean', 'overdue' => 'nullable|boolean', 'payment_status' => ['nullable', Rule::in(array_keys(CustomerOrder::PAYMENT_STATUSES))], 'source' => ['nullable', Rule::in(array_keys(CustomerOrder::SOURCES))], 'delivery_method' => 'nullable|in:aramex,employee,pickup', 'sales_employee_id' => 'nullable|integer', 'no_courier_cost' => 'nullable|boolean', 'no_cost' => 'nullable|boolean']);
         $query = CustomerOrder::query();
-        if ($request->user()->restrictToOwnCustody()) {
+        if ($request->user()->seesOnlyOwnOrders()) {
             $query->forEmployee($request->user()->employee?->id);
         }
         if ($request->boolean('archived')) {
@@ -55,7 +55,7 @@ class CustomerOrderController extends Controller
         }
         $orders = $query->with('items')->latest('id')->paginate(15)->withQueryString();
         $scope = CustomerOrder::query();
-        if ($request->user()->restrictToOwnCustody()) {
+        if ($request->user()->seesOnlyOwnOrders()) {
             $scope->forEmployee($request->user()->employee?->id);
         }
         $stats = ['active' => (clone $scope)->whereNotIn('status', ['delivered', 'completed', 'cancelled'])->count(), 'today' => (clone $scope)->whereDate('delivery_date', today('Africa/Cairo'))->whereNotIn('status', ['delivered', 'completed', 'cancelled'])->count(), 'balance' => (int) (clone $scope)->where('status', '!=', 'cancelled')->selectRaw('COALESCE(SUM(total_cents-paid_cents),0) AS balance')->value('balance'), 'courier' => (int) (clone $scope)->where('payment_status', 'with_courier')->count()];

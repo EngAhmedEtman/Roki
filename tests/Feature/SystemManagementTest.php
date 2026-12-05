@@ -123,7 +123,10 @@ class SystemManagementTest extends TestCase
         $user = User::factory()->create(['is_active' => true, 'role_id' => $role->id]);
         Employee::create(['name' => 'موظف', 'user_id' => $user->id]);
         $other = $this->order();
-        $this->actingAs($user)->get('/admin/orders/'.$other->id)->assertForbidden();
+        // Employees may view all orders, but never edit someone else's.
+        $this->actingAs($user)->get('/admin/orders/'.$other->id.'/edit')->assertForbidden();
+        $role->update(['permissions' => array_values(array_diff($role->permissions, ['orders.view_all']))]);
+        $this->actingAs($user->fresh())->get('/admin/orders/'.$other->id)->assertForbidden();
     }
 
     public function test_every_role_obeys_each_registered_admin_route_permission(): void
@@ -399,7 +402,8 @@ class SystemManagementTest extends TestCase
         $own = $this->order(10000, 'employee', $e->id);
         $other = $this->order();
         $this->actingAs($u);
-        $this->get('/admin/orders/'.$other->id)->assertForbidden();
+        $this->get('/admin/orders/'.$other->id)->assertOk()->assertDontSee('ربح الأوردر');
+        $this->get('/admin/orders/'.$other->id.'/edit')->assertForbidden();
         $this->get('/admin/orders/'.$own->id)->assertOk()->assertDontSee('ربحية الطلب')->assertDontSee('تكلفة الشحن الفعلية');
         foreach (['/admin/treasury', '/admin/transactions', '/admin/reports/monthly', '/admin/analytics', '/admin/users'] as $path) {
             $this->get($path)->assertForbidden();

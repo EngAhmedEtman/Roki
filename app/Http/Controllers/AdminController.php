@@ -44,7 +44,7 @@ class AdminController extends Controller
 
         if ($user->can('orders.view')) {
             $data['recentOrders'] = \App\Models\CustomerOrder::query()
-                ->when($user->restrictToOwnCustody(), fn ($q) => $q->forEmployee($user->employee?->id))
+                ->when($user->seesOnlyOwnOrders(), fn ($q) => $q->forEmployee($user->employee?->id))
                 ->latest('id')->limit(6)->get();
         }
 

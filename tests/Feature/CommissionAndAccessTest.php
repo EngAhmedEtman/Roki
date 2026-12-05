@@ -93,6 +93,47 @@ class CommissionAndAccessTest extends TestCase
         $this->post('/admin/orders/'.$order->id.'/payments', ['amount' => '10', 'account_id' => $other->id, 'occurred_on' => CairoDate::today(), 'idempotency_key' => (string) Str::uuid()])->assertForbidden();
     }
 
+    public function test_employee_sees_all_orders_without_costs_and_only_acts_on_their_own(): void
+    {
+        [$user, $employee] = $this->salesEmployee();
+        // The owner's order, with a typed cost and a planned courier cost.
+        $this->post('/admin/orders', $this->orderPayload(['customer_name' => 'عميل المالك', 'actual_shipping' => '45', 'shipping_account_id' => $this->cash->id, 'items' => [['kind' => 'product', 'title' => 'بوكس', 'quantity' => 1, 'unit_price' => '1050', 'unit_cost' => '333']]]))->assertSessionHasNoErrors();
+        $owners = CustomerOrder::firstOrFail();
+
+        $this->actingAs($user);
+        $this->post('/admin/orders', $this->orderPayload(['customer_name' => 'عميل سارة', 'items' => [['kind' => 'product', 'title' => 'بوكس', 'quantity' => 1, 'unit_price' => '900', 'unit_cost' => '10']]]))->assertSessionHasNoErrors();
+        $mine = CustomerOrder::latest('id')->firstOrFail();
+        $this->assertNull($mine->items()->first()->unit_cost_cents, 'An employee cannot type a cost.');
+
+        // All orders are listed and viewable, with no cost or profit anywhere.
+        $this->get('/admin/orders')->assertOk()->assertSee('عميل المالك')->assertSee('عميل سارة');
+        $page = $this->get('/admin/orders/'.$owners->id)->assertOk()->assertSee('عميل المالك');
+        foreach (['333', 'ربح الأوردر', 'تعديل التكاليف', 'شركة الشحن', '/admin/orders/'.$owners->id.'/edit', 'data-modal-open="order-status"', 'data-modal-open="order-payment"'] as $hidden) {
+            $page->assertDontSee($hidden, false);
+        }
+        $this->get('/admin/orders/'.$mine->id)->assertOk()->assertSee('/admin/orders/'.$mine->id.'/edit', false)->assertDontSee('ربح الأوردر');
+        $this->get('/admin/orders/'.$mine->id.'/edit')->assertOk()->assertDontSee('مكلفني القطعة')->assertDontSee('شركة الشحن هتاخد مني');
+
+        // Someone else's order is view only.
+        $this->get('/admin/orders/'.$owners->id.'/edit')->assertForbidden();
+        $this->post('/admin/orders/'.$owners->id.'/status', ['status' => 'ready', 'occurred_on' => CairoDate::today()])->assertForbidden();
+        $this->post('/admin/orders/'.$owners->id.'/payments', ['amount' => '10', 'account_id' => $this->cash->id, 'occurred_on' => CairoDate::today(), 'idempotency_key' => (string) Str::uuid()])->assertForbidden();
+        $this->post('/admin/orders/'.$mine->id.'/costs', ['items' => [$mine->items()->first()->id => '10']])->assertForbidden();
+
+        // Without the permission the employee is back to their own orders.
+        $role = Role::where('key', 'employee')->firstOrFail();
+        $role->update(['permissions' => array_values(array_diff($role->permissions, ['orders.view_all']))]);
+        $this->actingAs($user->fresh());
+        $this->get('/admin/orders')->assertOk()->assertSee('عميل سارة')->assertDontSee('عميل المالك');
+        $this->get('/admin/orders/'.$owners->id)->assertForbidden();
+
+        // The owner then adds the cost and sees the profit.
+        $this->actingAs($this->owner);
+        $this->post('/admin/orders/'.$mine->id.'/costs', ['items' => [$mine->items()->first()->id => '400']])->assertSessionHasNoErrors();
+        // Customer pays 900 - 50 discount + 60 shipping; cost 400; 10% commission on 850.
+        $this->assertSame(91000 - 40000 - 8500, app(OrderFinanceService::class)->profitability($mine->fresh())['profit']);
+    }
+
     public function test_commission_is_earned_on_delivery_payable_by_schedule_and_counted_once_in_profit(): void
     {
         [$user, $employee] = $this->salesEmployee();
