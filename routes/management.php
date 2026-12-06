@@ -6,9 +6,16 @@ use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\OrderFinanceController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SetupController;
+use App\Http\Controllers\SimpleAccountController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth', 'active', 'staff'])->prefix('admin')->name('admin.')->group(function () {
+    Route::middleware('can:simple_accounts.manage')->prefix('simple-accounts')->name('simple-accounts.')->group(function () {
+        Route::get('/', [SimpleAccountController::class, 'index'])->name('index');
+        Route::post('opening', [SimpleAccountController::class, 'open'])->name('open');
+        Route::post('entries', [SimpleAccountController::class, 'store'])->name('store');
+        Route::post('entries/{entry}/void', [SimpleAccountController::class, 'void'])->name('void');
+    });
     Route::get('treasury', [F::class, 'treasury'])->middleware('can:accounts.view')->name('treasury');
     Route::get('accounts/{account}', [F::class, 'account'])->middleware('can:accounts.view')->name('accounts.show');
     Route::post('accounts', [F::class, 'saveAccount'])->middleware('can:accounts.manage')->name('accounts.store');

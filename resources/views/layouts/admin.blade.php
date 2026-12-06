@@ -81,6 +81,9 @@
 
     <x-ui.modal id="quick-add" title="إضافة سريعة" description="اختار العملية اللي عايز تسجلها" size="sm">
         <div class="quick-grid">
+            @hasSection('quick-add')
+                @yield('quick-add')
+            @else
             @can('orders.create')<a href="{{ route('admin.orders.create') }}"><span class="icon-tile"><i data-lucide="clipboard-plus"></i></span>طلب جديد</a>@endcan
             @can('expenses.create')<a href="{{ route('admin.expenses', ['new' => 1]) }}"><span class="icon-tile tone-danger"><i data-lucide="receipt"></i></span>مصروف</a>@endcan
             @can('income.create')<a href="{{ route('admin.income', ['new' => 1]) }}"><span class="icon-tile tone-success"><i data-lucide="hand-coins"></i></span>إيراد آخر</a>@endcan
@@ -88,6 +91,7 @@
             @can('inventory.purchase')<a href="{{ route('admin.purchases.create') }}"><span class="icon-tile tone-violet"><i data-lucide="shopping-cart"></i></span>فاتورة شراء</a>@endcan
             @can('courier.settle')<a href="{{ route('admin.courier') }}"><span class="icon-tile tone-warning"><i data-lucide="truck"></i></span>تحويل أراميكس</a>@endcan
             @can('custody.own')<a href="{{ route('admin.my-custody', ['new' => 'expense']) }}"><span class="icon-tile tone-danger"><i data-lucide="receipt"></i></span>مصروف من عهدتي</a>@endcan
+            @endif
         </div>
     </x-ui.modal>
 

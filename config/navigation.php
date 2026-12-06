@@ -5,6 +5,9 @@ return [
     '' => [
         ['admin.dashboard', 'dashboard.view', 'الرئيسية', 'layout-dashboard', 'admin.dashboard'],
     ],
+    'حسابات مستقلة' => [
+        ['admin.simple-accounts.index', 'simple_accounts.manage', 'الحسابات المبسطة', 'notebook-pen', 'admin.simple-accounts.*'],
+    ],
     'المبيعات' => [
         ['admin.orders.index', 'orders.view', 'الطلبات', 'clipboard-list', 'admin.orders.*'],
         ['admin.customers', 'customers.view', 'العملاء', 'users', 'admin.customers*'],
