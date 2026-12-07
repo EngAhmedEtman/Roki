@@ -2,6 +2,8 @@ import { createIcons, icons } from 'lucide';
 import { normalizeMoney, parseCents, settlementPreview } from './finance-math.js';
 import './simple-accounts.js';
 import './manual-stock.js';
+import './independent-custody.js';
+import './simple-orders.js';
 
 /* ---------- Icons ---------- */
 const renderIcons = () => createIcons({ icons });

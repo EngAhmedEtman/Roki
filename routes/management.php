@@ -2,15 +2,32 @@
 
 use App\Http\Controllers\CustodyController;
 use App\Http\Controllers\FinanceController as F;
+use App\Http\Controllers\IndependentCustodyController;
 use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\ManualStockController;
 use App\Http\Controllers\OrderFinanceController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SetupController;
 use App\Http\Controllers\SimpleAccountController;
+use App\Http\Controllers\SimpleOrderController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth', 'active', 'staff'])->prefix('admin')->name('admin.')->group(function () {
+    Route::middleware('can:independent_custody.manage')->prefix('independent-custody')->name('independent-custody.')->group(function () {
+        Route::get('/', [IndependentCustodyController::class, 'index'])->name('index');
+        Route::post('holders', [IndependentCustodyController::class, 'storeHolder'])->name('holders.store');
+        Route::post('holders/{holder}', [IndependentCustodyController::class, 'updateHolder'])->name('holders.update');
+        Route::post('entries', [IndependentCustodyController::class, 'store'])->name('store');
+        Route::post('entries/{entry}/void', [IndependentCustodyController::class, 'void'])->name('void');
+    });
+    Route::middleware('can:simple_orders.manage')->prefix('simple-orders')->name('simple-orders.')->group(function () {
+        Route::get('/', [SimpleOrderController::class, 'index'])->name('index');
+        Route::get('create', [SimpleOrderController::class, 'create'])->name('create');
+        Route::post('/', [SimpleOrderController::class, 'store'])->name('store');
+        Route::get('{simpleOrder}/edit', [SimpleOrderController::class, 'edit'])->name('edit');
+        Route::post('{simpleOrder}', [SimpleOrderController::class, 'update'])->name('update');
+        Route::get('{simpleOrder}', [SimpleOrderController::class, 'show'])->name('show');
+    });
     Route::middleware('can:simple_accounts.manage')->prefix('simple-accounts')->name('simple-accounts.')->group(function () {
         Route::get('/', [SimpleAccountController::class, 'index'])->name('index');
         Route::post('opening', [SimpleAccountController::class, 'open'])->name('open');

@@ -1,0 +1,102 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Design;
+use App\Models\Product;
+use App\Models\Role;
+use App\Models\SimpleOrder;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class SimpleOrdersTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->actingAs(User::factory()->create(['role_id' => Role::where('key', 'owner')->value('id'), 'is_active' => true]));
+    }
+
+    private function payload(array $extra = []): array
+    {
+        return array_replace(['customer_name' => 'عميل الأوردر البسيط', 'phone' => '٠١٠١٢٣٤٥٦٧٨', 'address' => 'القاهرة', 'status' => 'new', 'shipping' => '15', 'discount' => '5.10', 'extra' => '1.25', 'idempotency_key' => (string) Str::uuid(), 'items' => [['catalog_key' => 'custom', 'title' => 'كروت', 'quantity' => '٢', 'unit_price' => '١٠٫١٠'], ['catalog_key' => 'custom', 'title' => 'شوكولاتة', 'quantity' => '3', 'unit_price' => '20.05']]], $extra);
+    }
+
+    public function test_exact_totals_arabic_input_and_invoice_pages(): void
+    {
+        $this->get(route('admin.simple-orders.create'))->assertOk()->assertSee('ملخص الفاتورة')->assertDontSee('name="paid"', false);
+        $this->post(route('admin.simple-orders.store'), $this->payload(['total_cents' => 1]))->assertSessionHasNoErrors();
+        $order = SimpleOrder::firstOrFail();
+        $this->assertSame(8035, $order->subtotal_cents);
+        $this->assertSame(9150, $order->total_cents);
+        $this->assertSame('01012345678', $order->phone);
+        $this->assertSame(2, $order->items()->count());
+        $this->get(route('admin.simple-orders.show', $order))->assertOk()->assertSee('SO-000001')->assertSee('91.5');
+        $this->get(route('admin.simple-orders.edit', $order))->assertOk()->assertSee('كروت');
+        $this->get(route('admin.simple-orders.index', ['q' => $order->code]))->assertOk()->assertSee('عميل الأوردر البسيط');
+    }
+
+    public function test_duplicate_creates_and_conflicting_replays(): void
+    {
+        $data = $this->payload();
+        $this->post(route('admin.simple-orders.store'), $data)->assertSessionHasNoErrors();
+        $this->post(route('admin.simple-orders.store'), $data)->assertSessionHasNoErrors();
+        $this->post(route('admin.simple-orders.store'), array_replace($data, ['extra' => '2']))->assertSessionHasErrors('items');
+        $this->assertDatabaseCount('simple_orders', 1);
+        $this->assertDatabaseCount('simple_order_items', 2);
+    }
+
+    public function test_stale_updates_do_not_overwrite_newer_orders(): void
+    {
+        $create = $this->payload();
+        $this->post(route('admin.simple-orders.store'), $create)->assertSessionHasNoErrors();
+        $order = SimpleOrder::firstOrFail();
+        $update = $this->payload(['version' => 1, 'shipping' => '20']);
+        $this->post(route('admin.simple-orders.update', $order), $update)->assertSessionHasNoErrors();
+        $this->post(route('admin.simple-orders.update', $order), array_replace($update, ['shipping' => '30']))->assertSessionHasErrors('version');
+        $this->post(route('admin.simple-orders.store'), $create)->assertSessionHasNoErrors();
+        $this->assertSame(2000, $order->fresh()->shipping_cents);
+        $this->assertSame(2, $order->fresh()->version);
+    }
+
+    public function test_invalid_amounts_discount_and_overflow_do_not_create_partial_orders(): void
+    {
+        $this->post(route('admin.simple-orders.store'), $this->payload(['discount' => '1000']))->assertSessionHasErrors('discount');
+        $this->post(route('admin.simple-orders.store'), $this->payload(['items' => [['title' => 'ضخم', 'quantity' => 1000000, 'unit_price' => '999999999999.99']]]))->assertSessionHasErrors('items.0.unit_price');
+        $this->post(route('admin.simple-orders.store'), $this->payload(['items' => [['title' => 'صنف', 'quantity' => 0, 'unit_price' => '-1']]]))->assertSessionHasErrors(['items.0.quantity', 'items.0.unit_price']);
+        $this->assertDatabaseCount('simple_orders', 0);
+        $this->assertDatabaseCount('simple_order_items', 0);
+    }
+
+    public function test_catalog_uses_saved_snapshots_without_writing_to_existing_systems(): void
+    {
+        $design = Design::create(['title' => 'تصميم للتجربة', 'is_active' => true]);
+        $product = Product::create(['name' => 'صنف رئيسي', 'unit' => 'قطعة', 'sale_price_cents' => 1000, 'is_active' => true]);
+        $tables = ['products', 'designs', 'customer_orders', 'customer_order_items', 'accounts', 'ledger_transactions', 'simple_account_books', 'simple_account_entries', 'stock_movements', 'manual_stock_items', 'manual_stock_movements', 'independent_custody_holders', 'independent_custody_entries'];
+        $before = collect($tables)->mapWithKeys(fn ($table) => [$table => DB::table($table)->orderBy('id')->get()->toJson()]);
+        $data = $this->payload(['items' => [['catalog_key' => 'design:'.$design->id, 'title' => $design->title, 'quantity' => 10, 'unit_price' => '5'], ['catalog_key' => 'product:'.$product->id, 'title' => $product->name, 'quantity' => 2, 'unit_price' => '10']]]);
+        $this->post(route('admin.simple-orders.store'), $data)->assertSessionHasNoErrors();
+        foreach ($before as $table => $value) {
+            $this->assertSame($value, DB::table($table)->orderBy('id')->get()->toJson(), $table);
+        }
+        $design->update(['title' => 'اسم مختلف']);
+        $this->assertSame('تصميم للتجربة', SimpleOrder::firstOrFail()->items()->first()->title);
+        $this->get(route('admin.simple-orders.edit', SimpleOrder::firstOrFail()))->assertOk();
+    }
+
+    public function test_order_access_uses_a_separate_permission(): void
+    {
+        $role = Role::create(['key' => 'orders-only-test', 'name' => 'اختبار', 'permissions' => []]);
+        $user = User::factory()->create(['role_id' => $role->id, 'is_active' => true]);
+        $this->actingAs($user)->get(route('admin.simple-orders.create'))->assertForbidden();
+        $this->post(route('admin.simple-orders.store'), $this->payload())->assertForbidden();
+        $role->update(['permissions' => ['simple_orders.manage']]);
+        $this->actingAs($user->fresh())->get(route('admin.simple-orders.create'))->assertOk();
+        $this->get('/admin/treasury')->assertForbidden();
+    }
+}
