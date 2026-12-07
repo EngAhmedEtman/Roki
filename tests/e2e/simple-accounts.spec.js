@@ -50,14 +50,14 @@ test('accounts use compact cards, movement modals, courier correction and monthl
     await page.locator('#quick-add [data-simple-choose=courier_collection]').click();
     await expect(entry).toBeVisible();
     await expect(page.locator('#quick-add')).not.toBeVisible();
-    await expect(entry.locator('[name=type][value=courier_collection]')).toBeChecked();
+    await expect(entry.locator('[name=type]')).toHaveValue('courier_collection');
     const save = async () => {
         await entry.getByRole('button', { name: 'حفظ الحركة', exact: true }).click();
         await expect(entry).not.toBeVisible();
     };
     const open = async type => {
         await page.locator('.page-header [data-modal-open=simple-entry-modal]').click();
-        await entry.locator(`.simple-type:has([value=${type}])`).click();
+        await entry.locator('[name=type]').selectOption(type);
     };
     await entry.locator('[name=amount]').fill('٣٠٠٠');
     await expect(entry.locator('[data-preview-cash]')).toContainText('4,000');

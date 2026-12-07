@@ -77,7 +77,7 @@
                         <tr @class(['is-muted' => $entry->voided_at])>
                             <td data-label="التاريخ"><bdi>{{ $entry->occurred_on->format('Y/m/d') }}</bdi></td>
                             <td data-label="الحركة"><div><span class="badge tone-{{ $entry->voided_at ? 'neutral' : $typeTones[$entry->type] }}">{{ SimpleAccountEntry::TYPES[$entry->type] }}</span>@if($entry->category)<small class="cell-sub">{{ SimpleAccountEntry::CATEGORIES[$entry->category] }}</small>@endif</div></td>
-                            <td data-label="التفاصيل" class="simple-history-note"><div>{{ $entry->notes ?: '—' }}@if($entry->type === 'courier_adjustment')<small class="cell-sub">من <x-ui.money :cents="$entry->balance_before_cents" /> إلى <x-ui.money :cents="$entry->balance_after_cents" /></small>@endif</div></td>
+                            <td data-label="التفاصيل" @class(['simple-history-note', 'is-empty-note' => ! $entry->notes && $entry->type !== 'courier_adjustment'])><div>{{ $entry->notes ?: '—' }}@if($entry->type === 'courier_adjustment')<small class="cell-sub">من <x-ui.money :cents="$entry->balance_before_cents" /> إلى <x-ui.money :cents="$entry->balance_after_cents" /></small>@endif</div></td>
                             <td data-label="المبلغ / الفرق" class="num"><x-ui.money :cents="$entry->amount_cents" :signed="$entry->type === 'courier_adjustment'" /></td>
                             <td data-label="تأثير الرصيد" class="num">@if(! $entry->voided_at && $entry->cashEffect())<x-ui.money :cents="$entry->cashEffect()" :signed="true" :class="$entry->cashEffect() > 0 ? 'amount-in' : 'amount-out'" />@else<span aria-label="لا تأثير">—</span>@endif</td>
                             <td data-label="تأثير مستحق الشحن" class="num">@if(! $entry->voided_at && $entry->courierEffect())<x-ui.money :cents="$entry->courierEffect()" :signed="true" />@else<span aria-label="لا تأثير">—</span>@endif</td>
@@ -94,19 +94,17 @@
 @endsection
 @push('modals')
 @if($book->started_on)
-    <x-ui.modal id="simple-entry-modal" title="سجّل حركة جديدة" description="اختار نوع الحركة، واكتب المبلغ. هتشوف تأثيرها قبل الحفظ." :action="route('admin.simple-accounts.store')" submit="حفظ الحركة" icon="notebook-pen" size="lg" class="simple-accounts simple-entry-dialog">
+    <x-ui.modal id="simple-entry-modal" title="سجّل حركة جديدة" description="سجّل المبلغ وراجع الرصيد قبل الحفظ." :action="route('admin.simple-accounts.store')" submit="حفظ الحركة" icon="notebook-pen" class="simple-accounts simple-entry-dialog">
         <input type="hidden" name="idempotency_key" value="{{ old('_modal') === 'simple-entry-modal' ? old('idempotency_key', (string) Str::uuid()) : (string) Str::uuid() }}">
         <input type="hidden" name="view_month" value="{{ $month }}">
-        <fieldset class="simple-types"><legend class="field__label">نوع الحركة</legend><div class="simple-types__grid">
-            @foreach($entryTypes as $type => $label)<label class="simple-type"><input type="radio" name="type" value="{{ $type }}" @checked(old('type', 'income') === $type) required><span><i data-lucide="{{ $typeIcons[$type] }}" aria-hidden="true"></i>{{ $type === 'courier_due' ? 'إضافة مستحق شحن' : $label }}</span></label>@endforeach
-        </div></fieldset>
-        <p class="simple-entry-help" id="simple-entry-help">الإيراد يزود الرصيد المتاح عندك.</p>
         <div class="form-grid">
+            <x-ui.select name="type" label="نوع الحركة" :options="$entryTypes" value="income" required id="simple-entry-type" />
             <x-ui.money-input name="amount" label="المبلغ" id="simple-amount" aria-describedby="simple-entry-help" autofocus />
             <x-ui.input name="occurred_on" type="date" label="تاريخ الحركة" :value="CairoDate::today()" :min="$book->started_on->toDateString()" :max="CairoDate::today()" required />
-            <div class="field span-full" data-depends="type" data-depends-value="expense"><label class="field__label" for="simple-category">تصنيف المصروف <span class="req" aria-hidden="true">*</span></label><select id="simple-category" name="category" required><option value="">اختار التصنيف</option>@foreach(SimpleAccountEntry::CATEGORIES as $category => $label)<option value="{{ $category }}" @selected(old('category') === $category)>{{ $label }}</option>@endforeach</select><span class="field__hint">تنفيذ الأوردرات: الشوكولاتة والطباعة والخامات والتغليف.</span>@error('category')<span class="field__error">{{ $message }}</span>@enderror</div>
-            <x-ui.input name="notes" label="التفاصيل (اختياري)" placeholder="وصف بسيط للحركة…" maxlength="1000" :span="true" />
+            <div class="field" data-depends="type" data-depends-value="expense"><label class="field__label" for="simple-category">تصنيف المصروف <span class="req" aria-hidden="true">*</span></label><select id="simple-category" name="category" required><option value="">اختار التصنيف</option>@foreach(SimpleAccountEntry::CATEGORIES as $category => $label)<option value="{{ $category }}" @selected(old('category') === $category)>{{ $label }}</option>@endforeach</select>@error('category')<span class="field__error">{{ $message }}</span>@enderror</div>
+            <div class="simple-entry-notes"><x-ui.input name="notes" label="التفاصيل (اختياري)" placeholder="وصف بسيط للحركة…" maxlength="1000" /></div>
         </div>
+        <p class="simple-entry-help" id="simple-entry-help">الإيراد يزود الرصيد المتاح عندك.</p>
         <div class="simple-preview" aria-live="polite" aria-atomic="true" hidden><p>بعد حفظ الحركة</p><div><span>الرصيد المتاح</span><strong data-preview-cash></strong></div><div data-preview-courier-row hidden><span>عند شركة الشحن</span><strong data-preview-courier></strong></div><p class="simple-preview-error" data-preview-error hidden></p></div>
     </x-ui.modal>
     <x-ui.modal id="simple-courier-adjustment" title="تسوية رصيد شركة الشحن" description="اكتب إجمالي الرصيد الصحيح عند الشركة، وليس مبلغ الفرق." :action="route('admin.simple-accounts.adjust-courier')" submit="حفظ التسوية" icon="sliders-horizontal" class="simple-accounts">

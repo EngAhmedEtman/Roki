@@ -46,8 +46,10 @@ if (root && form) {
         if (parent && parent !== dialog) parent.close();
         setTimeout(() => {
             const type = trigger.dataset.simpleChoose;
-            const radio = [...form.querySelectorAll('[name=type]')].find(input => input.value === type);
-            if (radio) { radio.checked = true; radio.dispatchEvent(new Event('change', { bubbles: true })); }
+            if (type && [...form.elements.type.options].some(option => option.value === type)) {
+                form.elements.type.value = type;
+                form.elements.type.dispatchEvent(new Event('change', { bubbles: true }));
+            }
             sync();
         }, 0);
     });
