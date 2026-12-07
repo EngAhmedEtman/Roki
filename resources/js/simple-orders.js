@@ -7,55 +7,69 @@ if (root && form) {
     const catalog = JSON.parse(root.dataset.simpleCatalog);
     const container = document.getElementById('simple-order-items');
     const template = document.getElementById('simple-order-item-template');
+    const picker = document.getElementById('simple-item-picker');
+    const editor = document.getElementById('simple-line-editor');
+    const create = document.getElementById('simple-catalog-create');
+    const search = document.getElementById('simple-catalog-search');
+    const grid = picker.querySelector('[data-catalog-grid]');
+    const qty = document.getElementById('simple-line-quantity');
+    const price = document.getElementById('simple-line-price');
+    const photo = document.getElementById('simple-line-image');
+    const error = picker.querySelector('[data-editor-error]');
     const MAX = 99999999999999n;
+    const presets = { card: 'كارت', sticker: 'استيكر' };
     const money = cents => cents === null ? '—' : `${(Number(cents) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })} ج.م`;
     const rows = () => [...container.querySelectorAll('[data-simple-order-item]')];
     const field = (row, name) => row.querySelector(`[data-simple-field="${name}"]`);
-    let nextIndex = rows().length;
     const previews = new Map();
-    function clearPreview(row) {
+    let nextIndex = rows().length;
+    let state;
+    let activeRow;
+    let opener;
+    let editorPreview;
+    let busy = false;
+    function revokeRow(row) {
         if (previews.has(row)) URL.revokeObjectURL(previews.get(row));
         previews.delete(row);
     }
-    function paintImage(row) {
-        const image = row.querySelector('[data-simple-item-image]');
+    function paintRow(row) {
         const source = field(row, 'remove_image').checked ? '' : (previews.get(row) || row.dataset.savedImage || '');
+        const image = row.querySelector('[data-simple-item-image]');
         if (source) image.src = source; else image.removeAttribute('src');
         image.hidden = !source;
-        row.querySelector('[data-simple-photo-remove]').hidden = !source && !field(row, 'remove_image').checked;
+        row.querySelector('[data-line-placeholder]').toggleAttribute('hidden', Boolean(source));
+    }
+    function lineTotal(quantity, unitPrice) {
+        const normalized = normalizeMoney(quantity);
+        const cents = parseCents(unitPrice);
+        if (!/^\d{1,7}$/.test(normalized) || Number(normalized) < 1 || Number(normalized) > 1000000 || cents === null) return null;
+        const total = BigInt(normalized) * BigInt(cents);
+        return total > MAX ? null : total;
     }
     function sync() {
         let subtotal = 0n;
         let valid = true;
-        const list = root.querySelector('[data-simple-invoice-items]');
-        list.replaceChildren();
+        const invoice = root.querySelector('[data-simple-invoice-items]');
+        invoice.replaceChildren();
         rows().forEach((row, index) => {
             row.querySelectorAll('[name]').forEach(input => { input.name = input.name.replace(/^items\[[^\]]+\]/, `items[${index}]`); });
-            const custom = field(row, 'catalog_key').value === 'custom';
-            row.querySelector('[data-simple-custom-details]').hidden = !custom;
-            field(row, 'title').required = custom;
-            row.querySelector('[data-simple-item-title]').textContent = custom ? 'صنف خاص للطلب' : (field(row, 'title').value || 'اختار صنف أو أضف صنف خاص');
-            row.querySelector('[data-simple-photo]').hidden = !field(row, 'catalog_key').value;
-            const quantity = normalizeMoney(field(row, 'quantity').value);
-            const price = parseCents(field(row, 'unit_price').value);
-            const quantityValid = /^\d{1,7}$/.test(quantity) && Number(quantity) > 0 && Number(quantity) <= 1000000;
-            field(row, 'quantity').setCustomValidity(quantityValid ? '' : 'اكتب كمية صحيحة من 1 إلى مليون.');
-            let total = quantityValid && price !== null ? BigInt(quantity) * BigInt(price) : null;
-            const lineOverflow = total !== null && total > MAX;
-            field(row, 'unit_price').setCustomValidity(lineOverflow ? 'إجمالي البند أكبر من الحد المسموح.' : (field(row, 'unit_price').value !== '' && price === null ? 'اكتب سعرًا صحيحًا بحد أقصى منزلتين عشريتين.' : ''));
-            if (lineOverflow) total = null;
-            if (total === null) valid = false; else subtotal += total;
+            const total = lineTotal(field(row, 'quantity').value, field(row, 'unit_price').value);
+            const title = field(row, 'title').value || 'صنف غير مكتمل';
+            const detail = `${normalizeMoney(field(row, 'quantity').value) || '—'} × ${money(parseCents(field(row, 'unit_price').value) === null ? null : BigInt(parseCents(field(row, 'unit_price').value)))}`;
+            if (total === null || !field(row, 'catalog_key').value || !field(row, 'title').value) valid = false;
+            if (total !== null) subtotal += total;
+            row.querySelector('[data-simple-item-title]').textContent = title;
+            row.querySelector('[data-simple-item-detail]').textContent = detail;
             row.querySelector('[data-simple-line-total]').textContent = money(total);
-            row.querySelector('[data-simple-remove]').disabled = rows().length === 1;
             const item = document.createElement('div');
-            const text = document.createElement('span');
-            text.textContent = field(row, 'title').value || `صنف ${index + 1}`;
-            const detail = document.createElement('small');
-            detail.textContent = `${quantity || '—'} × ${money(price === null ? null : BigInt(price))}`;
-            text.append(detail);
-            const value = document.createElement('strong'); value.textContent = money(total);
-            item.append(text, value); list.append(item);
+            const text = document.createElement('span'); text.textContent = title;
+            const small = document.createElement('small'); small.textContent = detail; text.append(small);
+            const amount = document.createElement('strong'); amount.textContent = money(total);
+            item.append(text, amount); invoice.append(item);
         });
+        if (!rows().length) {
+            const empty = document.createElement('p'); empty.className = 'field__hint'; empty.textContent = 'أضف الأصناف لعرض الفاتورة.'; invoice.append(empty);
+        }
         const charges = {};
         for (const key of ['shipping', 'discount', 'extra']) {
             const cents = parseCents(form.elements[key].value || '0');
@@ -64,44 +78,16 @@ if (root && form) {
             if (cents === null) valid = false;
         }
         const total = valid ? subtotal + charges.shipping + charges.extra - charges.discount : null;
-        const overLimit = subtotal > MAX || (total !== null && total > MAX);
-        const negative = total !== null && total < 0;
-        const error = root.querySelector('[data-simple-order-error]');
-        error.hidden = !negative && !overLimit;
-        error.textContent = negative ? 'الخصم أكبر من إجمالي الأوردر.' : 'الإجمالي يتجاوز الحد المسموح.';
-        if (negative || overLimit) form.elements.discount.setCustomValidity(error.textContent);
-        const values = { subtotal: valid ? subtotal : null, ...charges, total: valid && !negative && !overLimit ? total : null };
-        for (const [key, value] of Object.entries(values)) {
-            root.querySelector(`[data-simple-invoice="${key}"]`).textContent = money(key === 'discount' && value !== null ? -value : value);
-        }
-        document.getElementById('simple-add-item').disabled = rows().length >= 30;
+        const invalidTotal = subtotal > MAX || (total !== null && (total < 0 || total > MAX));
+        const message = root.querySelector('[data-simple-order-error]');
+        message.hidden = !invalidTotal;
+        message.textContent = total !== null && total < 0 ? 'الخصم أكبر من إجمالي الأوردر.' : 'الإجمالي يتجاوز الحد المسموح.';
+        if (invalidTotal) form.elements.discount.setCustomValidity(message.textContent);
+        const values = { subtotal: valid ? subtotal : null, ...charges, total: invalidTotal ? null : total };
+        for (const [key, value] of Object.entries(values)) root.querySelector(`[data-simple-invoice="${key}"]`).textContent = money(key === 'discount' && value !== null ? -value : value);
+        root.querySelector('[data-simple-empty]').hidden = rows().length > 0;
+        root.querySelectorAll('[data-add-line]').forEach(button => { button.disabled = rows().length >= 30; });
     }
-    form.addEventListener('input', sync);
-    form.addEventListener('change', sync);
-    document.getElementById('simple-add-item').addEventListener('click', () => {
-        if (rows().length >= 30) return;
-        container.insertAdjacentHTML('beforeend', template.innerHTML.replaceAll('__INDEX__', String(nextIndex++)));
-        sync();
-        openPicker(rows().at(-1));
-    });
-    container.addEventListener('click', event => {
-        const remove = event.target.closest('[data-simple-remove]');
-        if (remove && rows().length > 1) { const row = remove.closest('[data-simple-order-item]'); clearPreview(row); row.remove(); sync(); }
-    });
-    form.addEventListener('submit', event => {
-        const blank = rows().find(row => !field(row, 'catalog_key').value);
-        if (blank) { event.preventDefault(); event.stopImmediatePropagation(); openPicker(blank); return; }
-        rows().forEach(row => { field(row, 'quantity').value = normalizeMoney(field(row, 'quantity').value); });
-    });
-    const picker = document.getElementById('simple-item-picker');
-    const search = document.getElementById('simple-catalog-search');
-    const grid = picker.querySelector('[data-catalog-grid]');
-    const create = document.getElementById('simple-catalog-create');
-    const createError = picker.querySelector('[data-catalog-error]');
-    let activeRow;
-    let opener;
-    let focusAfterClose;
-    let busy = false;
     function renderCatalog() {
         grid.replaceChildren();
         const query = search.value.trim().toLocaleLowerCase('ar');
@@ -116,99 +102,133 @@ if (root && form) {
         }
         picker.querySelector('[data-catalog-empty]').hidden = grid.childElementCount > 0;
     }
-    function showCreate(show) {
-        create.hidden = !show; grid.hidden = show; search.closest('.field').hidden = show;
-        picker.querySelector('[data-catalog-add]').hidden = show;
-        picker.querySelector('[data-simple-custom]').hidden = show;
-        picker.querySelector('[data-catalog-empty]').hidden = show || grid.childElementCount > 0;
-        (show ? create.elements.name : search).focus();
+    function paintEditor() {
+        if (editorPreview) URL.revokeObjectURL(editorPreview);
+        editorPreview = state.upload ? URL.createObjectURL(state.upload) : null;
+        const source = state.remove ? '' : (editorPreview || state.base);
+        const image = picker.querySelector('[data-editor-image]');
+        if (source) image.src = source; else image.removeAttribute('src');
+        image.hidden = !source;
+        picker.querySelector('[data-editor-photo-empty]').hidden = Boolean(source);
+        picker.querySelector('[data-editor-photo-change]').hidden = !source;
+        picker.querySelector('[data-editor-remove-image]').hidden = !source;
+        picker.querySelectorAll('[data-line-kind]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.lineKind === state.kind)));
+        picker.querySelector('[data-line-stock]').hidden = state.kind !== 'stock';
+        const selected = state.kind === 'stock' && Boolean(state.key);
+        picker.querySelector('[data-stock-selected]').hidden = !selected;
+        picker.querySelector('[data-stock-browser]').hidden = selected;
+        picker.querySelector('[data-stock-name]').textContent = state.title;
+        const legacy = picker.querySelector('[data-line-legacy]'); legacy.hidden = state.kind !== 'legacy'; legacy.textContent = state.title;
+        picker.querySelector('[data-editor-total]').textContent = money(lineTotal(qty.value, price.value));
     }
-    function openPicker(row) {
-        activeRow = row; opener = row.querySelector('[data-pick-simple-item]'); focusAfterClose = opener; search.value = '';
-        renderCatalog(); showCreate(false); picker.showModal(); search.focus();
+    function chooseKind(kind) {
+        const key = kind === 'stock' ? '' : 'custom';
+        if (state.key !== key) { state.base = ''; state.remove = false; }
+        state.kind = kind; state.key = key; state.title = presets[kind] || '';
+        error.hidden = true; paintEditor();
+        if (kind === 'stock') { renderCatalog(); search.focus(); } else qty.focus();
     }
-    function select(key, row = activeRow) {
-        if (!row?.isConnected) return;
-        const changed = field(row, 'catalog_key').value !== key;
-        if (changed) {
-            field(row, 'id').value = '';
-            field(row, 'image').value = ''; field(row, 'image').setCustomValidity('');
-            field(row, 'remove_image').checked = false;
-            row.querySelector('[data-simple-image-error]').hidden = true;
-            clearPreview(row);
-            row.dataset.savedImage = key === 'custom' ? '' : (catalog[key].image_url || '');
-            field(row, 'title').value = key === 'custom' ? '' : catalog[key].title;
+    function selectStock(key) {
+        if (state.key !== key) { state.base = catalog[key].image_url || ''; state.remove = false; }
+        state.kind = 'stock'; state.key = key; state.title = catalog[key].title;
+        paintEditor(); qty.focus();
+    }
+    function openEditor(row, kind = 'card', trigger = null) {
+        activeRow = row; opener = trigger || row?.querySelector('[data-edit-line]');
+        editor.reset(); create.hidden = true; editor.hidden = false; search.value = ''; error.hidden = true;
+        photo.setCustomValidity(''); qty.setCustomValidity(''); price.setCustomValidity('');
+        if (row) {
+            const key = field(row, 'catalog_key').value;
+            const title = field(row, 'title').value;
+            const inferred = key.startsWith('manual:') ? 'stock' : (key === 'custom' ? Object.keys(presets).find(type => presets[type] === title) : null);
+            state = { kind: inferred || 'legacy', key, title, base: row.dataset.savedImage || '', upload: field(row, 'image').files[0] || null, remove: field(row, 'remove_image').checked };
+            qty.value = field(row, 'quantity').value; price.value = field(row, 'unit_price').value;
+        } else {
+            state = { kind, key: kind === 'stock' ? '' : 'custom', title: presets[kind] || '', base: '', upload: null, remove: false };
+            qty.value = '1'; price.value = '';
         }
-        field(row, 'catalog_key').value = key;
-        if (key === 'custom') row.querySelector('[data-simple-photo]').open = true;
-        paintImage(row); sync();
-        focusAfterClose = field(row, key === 'custom' ? 'title' : 'quantity'); picker.close();
+        picker.querySelector('[data-modal-title]').textContent = row ? 'تعديل الصنف' : 'إضافة صنف';
+        picker.querySelector('[data-line-apply]').textContent = row ? 'حفظ التعديل' : 'إضافة للطلب';
+        renderCatalog(); paintEditor(); picker.showModal();
+        (state.kind === 'stock' && !state.key ? search : qty).focus();
     }
-    container.addEventListener('click', event => { const button = event.target.closest('[data-pick-simple-item]'); if (button) openPicker(button.closest('[data-simple-order-item]')); });
-    picker.querySelector('[data-simple-custom]').addEventListener('click', () => select('custom'));
+    root.querySelectorAll('[data-add-line]').forEach(button => button.addEventListener('click', () => openEditor(null, button.dataset.addLine, button)));
+    container.addEventListener('click', event => {
+        const row = event.target.closest('[data-simple-order-item]');
+        if (!row) return;
+        if (event.target.closest('[data-edit-line]')) openEditor(row);
+        if (event.target.closest('[data-simple-remove]')) { revokeRow(row); row.remove(); sync(); }
+    });
+    picker.querySelectorAll('[data-line-kind]').forEach(button => button.addEventListener('click', () => chooseKind(button.dataset.lineKind)));
+    picker.querySelector('[data-stock-change]').addEventListener('click', () => { picker.querySelector('[data-stock-selected]').hidden = true; picker.querySelector('[data-stock-browser]').hidden = false; search.focus(); });
     search.addEventListener('input', renderCatalog);
-    grid.addEventListener('click', event => { const option = event.target.closest('[data-catalog-key]'); if (option) select(option.dataset.catalogKey); });
-    picker.querySelector('[data-catalog-add]').addEventListener('click', () => showCreate(true));
-    picker.querySelector('[data-catalog-cancel]').addEventListener('click', () => showCreate(false));
-    picker.addEventListener('close', () => focusAfterClose?.isConnected && focusAfterClose.focus());
-    picker.addEventListener('mousedown', event => { if (busy) event.stopPropagation(); });
-    picker.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
-    create.addEventListener('submit', async event => {
+    grid.addEventListener('click', event => { const button = event.target.closest('[data-catalog-key]'); if (button) selectStock(button.dataset.catalogKey); });
+    for (const input of [qty, price]) input.addEventListener('input', () => { input.setCustomValidity(''); error.hidden = true; picker.querySelector('[data-editor-total]').textContent = money(lineTotal(qty.value, price.value)); });
+    photo.addEventListener('change', () => {
+        const file = photo.files[0];
+        const invalid = file && (file.size > 8 * 1024 * 1024 || !/\.(jpe?g|png|webp)$/i.test(file.name) || (file.type && !/^image\/(jpeg|png|webp)$/.test(file.type)));
+        photo.setCustomValidity(invalid ? 'اختار صورة JPG أو PNG أو WebP حتى 8 ميجا.' : '');
+        error.hidden = !invalid; error.textContent = photo.validationMessage;
+        if (invalid) { photo.reportValidity(); return; }
+        if (file) { state.upload = file; state.remove = false; }
+        paintEditor();
+    });
+    picker.querySelector('[data-editor-remove-image]').addEventListener('click', () => { state.upload = null; state.remove = true; photo.value = ''; photo.setCustomValidity(''); error.hidden = true; paintEditor(); });
+    editor.addEventListener('submit', event => {
         event.preventDefault(); event.stopImmediatePropagation();
-        if (busy) return;
-        const row = activeRow; busy = true;
-        createError.hidden = true;
-        const data = new FormData(create);
-        const submit = create.querySelector('[type=submit]');
-        const label = submit.textContent; submit.textContent = 'جاري الحفظ…';
+        if (!state.key) { error.textContent = 'اختار صنفًا من الستوك.'; error.hidden = false; search.focus(); return; }
+        const normalizedQty = normalizeMoney(qty.value);
+        qty.setCustomValidity(/^\d{1,7}$/.test(normalizedQty) && Number(normalizedQty) >= 1 && Number(normalizedQty) <= 1000000 ? '' : 'اكتب كمية صحيحة من 1 إلى مليون.');
+        price.setCustomValidity(lineTotal(qty.value, price.value) === null ? 'راجع السعر والكمية. استخدم حتى منزلتين عشريتين للسعر.' : '');
+        if (!editor.reportValidity()) return;
+        let row = activeRow;
+        if (!row) {
+            if (rows().length >= 30) return;
+            container.insertAdjacentHTML('beforeend', template.innerHTML.replaceAll('__INDEX__', String(nextIndex++)));
+            row = rows().at(-1);
+        }
+        if (field(row, 'catalog_key').value !== state.key) field(row, 'id').value = '';
+        field(row, 'catalog_key').value = state.key; field(row, 'title').value = state.title;
+        field(row, 'quantity').value = normalizedQty; field(row, 'unit_price').value = normalizeMoney(price.value);
+        const transfer = new DataTransfer(); if (state.upload) transfer.items.add(state.upload);
+        field(row, 'image').files = transfer.files; field(row, 'remove_image').checked = state.remove;
+        row.dataset.savedImage = state.base; revokeRow(row);
+        if (state.upload) previews.set(row, URL.createObjectURL(state.upload));
+        paintRow(row); sync(); window.lucide?.createIcons(); picker.close();
+    });
+    picker.addEventListener('close', () => { if (editorPreview) URL.revokeObjectURL(editorPreview); editorPreview = null; opener?.isConnected && opener.focus(); });
+    picker.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+    picker.addEventListener('mousedown', event => { if (busy) event.stopPropagation(); });
+    picker.querySelector('[data-catalog-add]').addEventListener('click', () => { editor.hidden = true; create.hidden = false; picker.querySelector('[data-catalog-error]').hidden = true; create.elements.name.focus(); });
+    picker.querySelector('[data-catalog-cancel]').addEventListener('click', () => { create.hidden = true; editor.hidden = false; search.focus(); });
+    create.addEventListener('submit', async event => {
+        event.preventDefault(); event.stopImmediatePropagation(); if (busy) return;
+        busy = true; const data = new FormData(create);
+        const createError = picker.querySelector('[data-catalog-error]'); createError.hidden = true;
+        const submit = create.querySelector('[type=submit]'); submit.textContent = 'جاري الحفظ…';
         picker.querySelectorAll('button').forEach(button => { button.disabled = true; });
-        create.setAttribute('aria-busy', 'true');
         try {
             const response = await fetch(create.action, { method: 'POST', body: data, headers: { Accept: 'application/json' } });
             const result = await response.json();
-            if (!response.ok) {
-                const error = new Error();
-                error.userMessage = result.errors ? Object.values(result.errors).flat().join(' ') : (response.status === 419 ? 'انتهت الجلسة. افتح تسجيل الدخول في تبويب آخر ثم حاول مرة أخرى.' : 'تعذر حفظ الصنف. راجع الاتصال وحاول مرة أخرى.');
-                throw error;
-            }
-            catalog[result.key] = result.item; create.reset(); create.elements.idempotency_key.value = crypto.randomUUID(); renderCatalog(); select(result.key, row);
-        } catch (error) {
-            createError.textContent = error.userMessage || 'تعذر حفظ الصنف. راجع الاتصال وحاول مرة أخرى.'; createError.hidden = false;
-        } finally {
-            busy = false; submit.textContent = label; create.removeAttribute('aria-busy'); picker.querySelectorAll('button').forEach(button => { button.disabled = false; });
-        }
+            if (!response.ok) { const failure = new Error(); failure.userMessage = result.errors ? Object.values(result.errors).flat().join(' ') : 'تعذر حفظ الصنف. حاول مرة أخرى.'; throw failure; }
+            catalog[result.key] = result.item; create.reset(); create.elements.idempotency_key.value = crypto.randomUUID();
+            create.hidden = true; editor.hidden = false; renderCatalog(); selectStock(result.key);
+        } catch (failure) { createError.textContent = failure.userMessage || 'تعذر الحفظ. راجع الاتصال وحاول مرة أخرى.'; createError.hidden = false; }
+        finally { busy = false; submit.textContent = 'حفظ الصنف'; picker.querySelectorAll('button').forEach(button => { button.disabled = false; }); }
     });
-    container.addEventListener('change', event => {
-        const row = event.target.closest('[data-simple-order-item]');
-        if (!row) return;
-        if (event.target === field(row, 'image')) {
-            clearPreview(row);
-            const file = event.target.files[0];
-            const invalid = file && (file.size > 8 * 1024 * 1024 || !/\.(jpe?g|png|webp)$/i.test(file.name) || (file.type && !/^image\/(jpeg|png|webp)$/.test(file.type)));
-            const message = invalid ? 'اختار صورة JPG أو PNG أو WebP بحجم حتى 8 ميجا.' : '';
-            event.target.setCustomValidity(message);
-            const error = row.querySelector('[data-simple-image-error]'); error.textContent = message; error.hidden = !invalid;
-            if (file && !invalid) { previews.set(row, URL.createObjectURL(file)); field(row, 'remove_image').checked = false; }
-            paintImage(row);
-            if (invalid) event.target.reportValidity();
-        }
-        if (event.target === field(row, 'remove_image')) {
-            if (event.target.checked) {
-                field(row, 'image').value = ''; field(row, 'image').setCustomValidity(''); clearPreview(row);
-                row.querySelector('[data-simple-image-error]').hidden = true;
-            }
-            paintImage(row);
-        }
+    form.addEventListener('input', sync); form.addEventListener('change', sync);
+    form.addEventListener('submit', event => {
+        const invalid = rows().find(row => !field(row, 'catalog_key').value || !field(row, 'title').value || lineTotal(field(row, 'quantity').value, field(row, 'unit_price').value) === null);
+        if (!rows().length || invalid) { event.preventDefault(); event.stopImmediatePropagation(); openEditor(invalid || null); }
     });
-    window.addEventListener('pagehide', () => { for (const row of previews.keys()) clearPreview(row); });
-    rows().forEach(paintImage);
     const pdfs = document.getElementById('simple-pdfs');
     pdfs.addEventListener('change', () => {
         const files = [...pdfs.files];
         const invalid = files.length > 10 || files.some(file => !/\.pdf$/i.test(file.name) || file.size > 20 * 1024 * 1024);
-        pdfs.setCustomValidity(invalid ? 'اختار حتى 10 ملفات PDF، كل ملف بحد أقصى 20 ميجا.' : '');
-        root.querySelector('[data-pdf-selection]').textContent = files.length ? files.map(file => file.name).join(' · ') : 'تقدر تضيف ملفات أخرى عند تعديل الطلب.';
+        pdfs.setCustomValidity(invalid ? 'اختار حتى 10 ملفات PDF، كل ملف حتى 20 ميجا.' : '');
+        root.querySelector('[data-pdf-selection]').textContent = files.length ? files.map(file => file.name).join(' · ') : 'اختياري · حتى 10 ملفات، كل ملف حتى 20 ميجا.';
         if (invalid) pdfs.reportValidity();
     });
-    sync();
+    window.addEventListener('pagehide', event => { if (!event.persisted) for (const row of previews.keys()) revokeRow(row); });
+    rows().forEach(paintRow); sync();
 }

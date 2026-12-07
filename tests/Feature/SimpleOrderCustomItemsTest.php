@@ -59,7 +59,7 @@ class SimpleOrderCustomItemsTest extends TestCase
         $this->get(route('admin.simple-orders.items.image', [$orders[0], $orders[0]->items()->first()]))->assertOk();
         $this->get(route('admin.simple-orders.items.image', [$orders[1], $orders[0]->items()->first()]))->assertNotFound();
         $this->get(route('admin.simple-orders.index'))->assertOk()->assertSee('كروت أحمد');
-        $this->get(route('admin.simple-orders.edit', $orders[0]))->assertOk()->assertSee('صنف خاص للطلب');
+        $this->get(route('admin.simple-orders.edit', $orders[0]))->assertOk()->assertSee('كروت أحمد');
     }
 
     public function test_duplicate_requests_compare_image_contents_and_keep_one_original(): void

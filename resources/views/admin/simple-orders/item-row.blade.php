@@ -1,15 +1,13 @@
-@php($custom = ($row['catalog_key'] ?? '') === 'custom')
 <div class="simple-order-item" data-simple-order-item data-saved-image="{{ $row['image_url'] ?? '' }}">
-    <div class="simple-order-item-main">
-        <input type="hidden" name="items[{{ $index }}][id]" value="{{ $row['id'] ?? '' }}" data-simple-field="id">
-        <input type="hidden" name="items[{{ $index }}][catalog_key]" value="{{ $row['catalog_key'] ?? '' }}" data-simple-field="catalog_key">
-
-        <span class="field__label">الصنف</span><button type="button" class="simple-item-choice" data-pick-simple-item aria-haspopup="dialog"><img data-simple-item-image src="{{ $row['image_url'] ?? ($catalog[$row['catalog_key'] ?? '']['image_url'] ?? '') }}" alt="" @if(empty($row['image_url']) && empty($catalog[$row['catalog_key'] ?? '']['image_url'])) hidden @endif><span data-simple-item-title>{{ $custom ? 'صنف خاص للطلب' : ($row['title'] ?? 'اختار صنف أو أضف صنف خاص') }}</span><span aria-hidden="true">⌄</span></button>
-        <div class="field" data-simple-custom-details @if(!$custom) hidden @endif><label class="field__label" for="so-title-{{ $index }}">اسم الصنف الخاص بالطلب <span class="req">*</span></label><input id="so-title-{{ $index }}" name="items[{{ $index }}][title]" value="{{ $row['title'] ?? '' }}" data-simple-field="title" maxlength="255" placeholder="مثال: كروت أحمد، استيكر سارة…" @required($custom)><small class="field__hint">خاص بهذا الطلب فقط.</small></div>
-        <details class="simple-line-photo" data-simple-photo @if($custom) open @endif @if(empty($row['catalog_key'])) hidden @endif><summary>صورة خاصة بالطلب (اختياري)</summary><div class="field"><label class="sr-only" for="so-image-{{ $index }}">صورة تصميم الصنف</label><input id="so-image-{{ $index }}" type="file" name="items[{{ $index }}][image]" data-simple-field="image" accept="image/jpeg,image/png,image/webp"><label class="simple-photo-remove" data-simple-photo-remove @if(empty($row['image_url'])) hidden @endif><input type="checkbox" name="items[{{ $index }}][remove_image]" value="1" data-simple-field="remove_image" @checked(!empty($row['remove_image']))> حذف الصورة</label><small class="field__hint">JPG أو PNG أو WebP · حتى 8 ميجا. الصورة تخص هذا الطلب فقط.</small><p class="simple-preview-error" data-simple-image-error aria-live="polite" hidden></p></div></details>
-    </div>
-    <div class="field"><label class="field__label" for="so-qty-{{ $index }}">الكمية</label><input id="so-qty-{{ $index }}" name="items[{{ $index }}][quantity]" value="{{ $row['quantity'] ?? '1' }}" data-simple-field="quantity" inputmode="numeric" required dir="ltr"></div>
-    <div class="field"><label class="field__label" for="so-price-{{ $index }}">سعر الوحدة</label><input id="so-price-{{ $index }}" name="items[{{ $index }}][unit_price]" value="{{ $row['unit_price'] ?? '' }}" data-simple-field="unit_price" data-money inputmode="decimal" required dir="ltr" placeholder="0"></div>
-    <div class="simple-order-line-total"><span>الإجمالي</span><strong data-simple-line-total>—</strong></div>
-    <button type="button" class="btn btn-ghost btn-icon" data-simple-remove aria-label="حذف البند"><i data-lucide="trash-2" aria-hidden="true"></i></button>
+    @foreach(['id', 'catalog_key', 'title', 'quantity', 'unit_price'] as $field)
+        <input type="hidden" name="items[{{ $index }}][{{ $field }}]" value="{{ $row[$field] ?? '' }}" data-simple-field="{{ $field }}">
+    @endforeach
+    <input type="file" name="items[{{ $index }}][image]" data-simple-field="image" accept="image/jpeg,image/png,image/webp" hidden aria-label="صورة الصنف">
+    <input type="checkbox" name="items[{{ $index }}][remove_image]" value="1" data-simple-field="remove_image" @checked(!empty($row['remove_image'])) hidden aria-label="حذف صورة الصنف">
+    <button type="button" class="simple-line-summary" data-edit-line aria-label="تعديل الصنف">
+        <span class="simple-line-thumb"><img data-simple-item-image src="{{ $row['image_url'] ?? '' }}" alt="" @if(empty($row['image_url'])) hidden @endif><i data-lucide="image" data-line-placeholder aria-hidden="true"></i></span>
+        <span class="simple-line-caption"><strong data-simple-item-title>{{ $row['title'] ?? '' }}</strong><small data-simple-item-detail></small></span>
+    </button>
+    <strong class="simple-line-amount" data-simple-line-total>—</strong>
+    <div class="simple-line-actions"><button type="button" class="btn btn-ghost btn-icon" data-edit-line aria-label="تعديل الصنف"><i data-lucide="pencil" aria-hidden="true"></i></button><button type="button" class="btn btn-ghost btn-icon" data-simple-remove aria-label="حذف الصنف"><i data-lucide="trash-2" aria-hidden="true"></i></button></div>
 </div>
