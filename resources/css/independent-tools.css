@@ -148,7 +148,7 @@
 .simple-line-actions [data-simple-remove] { color: var(--muted); }
 .simple-line-actions [data-simple-remove]:hover { color: var(--danger); background: var(--danger-soft); }
 .simple-lines-empty { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 22px 12px 8px; font-size: 12px; color: var(--muted); }
-.simple-line-add-bar { display: flex; gap: 8px; padding: 12px; }
+.simple-line-add-bar { display: flex; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); }
 .simple-line-add-bar .btn { flex: 1; padding-inline: 10px; }
 .simple-order-editor .simple-order-receipt { padding: 16px; }
 .simple-line-editor { max-width: 510px; }

@@ -176,7 +176,7 @@ if (root && form) {
     picker.querySelector('[data-editor-remove-image]').addEventListener('click', () => { state.upload = null; state.remove = true; photo.value = ''; photo.setCustomValidity(''); error.hidden = true; paintEditor(); });
     editor.addEventListener('submit', event => {
         event.preventDefault(); event.stopImmediatePropagation();
-        if (!state.key) { error.textContent = 'اختار صنفًا من الستوك.'; error.hidden = false; search.focus(); return; }
+        if (!state.key) { error.textContent = 'اختار صنفًا جاهزًا.'; error.hidden = false; search.focus(); return; }
         const normalizedQty = normalizeMoney(qty.value);
         qty.setCustomValidity(/^\d{1,7}$/.test(normalizedQty) && Number(normalizedQty) >= 1 && Number(normalizedQty) <= 1000000 ? '' : 'اكتب كمية صحيحة من 1 إلى مليون.');
         price.setCustomValidity(lineTotal(qty.value, price.value) === null ? 'راجع السعر والكمية. استخدم حتى منزلتين عشريتين للسعر.' : '');

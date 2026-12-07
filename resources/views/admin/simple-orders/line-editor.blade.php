@@ -3,13 +3,13 @@
         <div class="simple-line-types" role="group" aria-label="نوع الصنف">
             <button type="button" data-line-kind="card" aria-pressed="true"><i data-lucide="rectangle-horizontal" aria-hidden="true"></i>كارت</button>
             <button type="button" data-line-kind="sticker" aria-pressed="false"><i data-lucide="sticker" aria-hidden="true"></i>استيكر</button>
-            <button type="button" data-line-kind="stock" aria-pressed="false"><i data-lucide="package" aria-hidden="true"></i>من الستوك</button>
+            <button type="button" data-line-kind="stock" aria-pressed="false"><i data-lucide="package" aria-hidden="true"></i>صنف جاهز</button>
         </div>
         <p class="simple-line-legacy" data-line-legacy hidden></p>
-        <section data-line-stock hidden aria-label="أصناف الستوك اليدوي">
+        <section data-line-stock hidden aria-label="الأصناف الجاهزة">
             <div class="simple-stock-selected" data-stock-selected hidden><strong data-stock-name></strong><button type="button" class="btn btn-ghost btn-sm" data-stock-change>تغيير الصنف</button></div>
             <div data-stock-browser>
-                <div class="simple-picker-toolbar"><div class="field"><label class="sr-only" for="simple-catalog-search">بحث في الستوك</label><input id="simple-catalog-search" type="search" placeholder="ابحث في أصناف الستوك…" autocomplete="off"></div><button type="button" class="btn btn-outline btn-sm" data-catalog-add>صنف جديد</button></div>
+                <div class="simple-picker-toolbar"><div class="field"><label class="sr-only" for="simple-catalog-search">بحث عن صنف جاهز</label><input id="simple-catalog-search" type="search" placeholder="ابحث عن صنف جاهز…" autocomplete="off"></div><button type="button" class="btn btn-outline btn-sm" data-catalog-add>صنف جديد</button></div>
                 <div class="simple-picker-grid" data-catalog-grid></div>
                 <p data-catalog-empty class="field__hint" hidden>لا توجد أصناف مطابقة.</p>
             </div>

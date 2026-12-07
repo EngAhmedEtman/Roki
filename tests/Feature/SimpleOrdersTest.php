@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\Role;
 use App\Models\SimpleOrder;
 use App\Models\User;
+use App\Services\Inventory\ManualStockService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -103,5 +104,33 @@ class SimpleOrdersTest extends TestCase
         $role->update(['permissions' => ['simple_orders.manage']]);
         $this->actingAs($user->fresh())->get(route('admin.simple-orders.create'))->assertOk();
         $this->get('/admin/treasury')->assertForbidden();
+    }
+
+    public function test_order_creation_completion_cancellation_and_replays_never_move_stock(): void
+    {
+        $item = app(ManualStockService::class)->create(['name' => 'صنف بكمية يدوية', 'unit' => 'قطعة', 'opening_quantity' => '5', 'idempotency_key' => (string) Str::uuid()]);
+        $data = $this->payload(['items' => [['catalog_key' => 'manual:'.$item->id, 'title' => $item->name, 'quantity' => 100, 'unit_price' => '2']]]);
+        $tables = ['manual_stock_items', 'manual_stock_movements', 'products', 'stock_movements', 'accounts', 'ledger_transactions', 'simple_account_books', 'simple_account_entries', 'independent_custody_holders', 'independent_custody_entries'];
+        $before = collect($tables)->mapWithKeys(fn ($table) => [$table => DB::table($table)->orderBy('id')->get()->toJson()]);
+
+        $this->post(route('admin.simple-orders.store'), $data)->assertSessionHasNoErrors();
+        $order = SimpleOrder::latest('id')->firstOrFail();
+        foreach (['done', 'cancelled', 'new'] as $index => $status) {
+            $edit = array_replace($data, ['version' => $index + 1, 'status' => $status]);
+            $edit['items'][0]['id'] = $order->items()->first()->id;
+            $edit['items'][0]['quantity'] = 1000 + $index;
+            $this->post(route('admin.simple-orders.update', $order), $edit)->assertSessionHasNoErrors();
+            $this->assertSame($status, $order->fresh()->status);
+        }
+        $this->post(route('admin.simple-orders.store'), $data)->assertSessionHasNoErrors();
+        foreach ($before as $table => $value) {
+            $this->assertSame($value, DB::table($table)->orderBy('id')->get()->toJson(), $table);
+        }
+        $this->assertSame(5000, $item->fresh()->quantity_milli);
+        $this->assertSame(1, $item->movements()->count());
+
+        $this->post(route('admin.manual-stock.move'), ['item_id' => $item->id, 'type' => 'out', 'quantity' => '2', 'idempotency_key' => (string) Str::uuid()])->assertSessionHasNoErrors();
+        $this->assertSame(3000, $item->fresh()->quantity_milli);
+        $this->assertSame(2, $item->movements()->count());
     }
 }

@@ -41,13 +41,13 @@
                     </details>
                 </x-ui.panel>
                 <x-ui.panel title="أصناف الطلب" icon="package" :flush="true">
-                    <div class="simple-order-items" id="simple-order-items">@foreach($items as $index => $row)@include('admin.simple-orders.item-row', compact('index', 'row', 'catalog'))@endforeach</div>
-                    <div class="simple-lines-empty" data-simple-empty @if(count($items)) hidden @endif><i data-lucide="package-plus" aria-hidden="true"></i><span>ابدأ بإضافة كارت، استيكر أو صنف من الستوك.</span></div>
                     <div class="simple-line-add-bar">
                         <button type="button" class="btn btn-soft" data-add-line="card"><i data-lucide="plus" aria-hidden="true"></i>كارت</button>
                         <button type="button" class="btn btn-soft" data-add-line="sticker"><i data-lucide="plus" aria-hidden="true"></i>استيكر</button>
-                        <button type="button" class="btn btn-outline" data-add-line="stock"><i data-lucide="package" aria-hidden="true"></i>من الستوك</button>
+                        <button type="button" class="btn btn-outline" data-add-line="stock"><i data-lucide="package" aria-hidden="true"></i>صنف جاهز</button>
                     </div>
+                    <div class="simple-order-items" id="simple-order-items">@foreach($items as $index => $row)@include('admin.simple-orders.item-row', compact('index', 'row', 'catalog'))@endforeach</div>
+                    <div class="simple-lines-empty" data-simple-empty @if(count($items)) hidden @endif><i data-lucide="package-plus" aria-hidden="true"></i><span>ابدأ بإضافة كارت، استيكر أو صنف جاهز.</span></div>
                 </x-ui.panel>
                 <x-ui.panel title="الشحن والإضافات" icon="receipt">
                     <div class="form-grid form-grid--3 simple-order-charges">
