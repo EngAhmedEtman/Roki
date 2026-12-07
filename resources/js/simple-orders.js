@@ -12,6 +12,18 @@ if (root && form) {
     const rows = () => [...container.querySelectorAll('[data-simple-order-item]')];
     const field = (row, name) => row.querySelector(`[data-simple-field="${name}"]`);
     let nextIndex = rows().length;
+    const previews = new Map();
+    function clearPreview(row) {
+        if (previews.has(row)) URL.revokeObjectURL(previews.get(row));
+        previews.delete(row);
+    }
+    function paintImage(row) {
+        const image = row.querySelector('[data-simple-item-image]');
+        const source = field(row, 'remove_image').checked ? '' : (previews.get(row) || row.dataset.savedImage || '');
+        if (source) image.src = source; else image.removeAttribute('src');
+        image.hidden = !source;
+        row.querySelector('[data-simple-photo-remove]').hidden = !source && !field(row, 'remove_image').checked;
+    }
     function sync() {
         let subtotal = 0n;
         let valid = true;
@@ -19,6 +31,11 @@ if (root && form) {
         list.replaceChildren();
         rows().forEach((row, index) => {
             row.querySelectorAll('[name]').forEach(input => { input.name = input.name.replace(/^items\[[^\]]+\]/, `items[${index}]`); });
+            const custom = field(row, 'catalog_key').value === 'custom';
+            row.querySelector('[data-simple-custom-details]').hidden = !custom;
+            field(row, 'title').required = custom;
+            row.querySelector('[data-simple-item-title]').textContent = custom ? 'صنف خاص للطلب' : (field(row, 'title').value || 'اختار صنف أو أضف صنف خاص');
+            row.querySelector('[data-simple-photo]').hidden = !field(row, 'catalog_key').value;
             const quantity = normalizeMoney(field(row, 'quantity').value);
             const price = parseCents(field(row, 'unit_price').value);
             const quantityValid = /^\d{1,7}$/.test(quantity) && Number(quantity) > 0 && Number(quantity) <= 1000000;
@@ -69,7 +86,7 @@ if (root && form) {
     });
     container.addEventListener('click', event => {
         const remove = event.target.closest('[data-simple-remove]');
-        if (remove && rows().length > 1) { remove.closest('[data-simple-order-item]').remove(); sync(); }
+        if (remove && rows().length > 1) { const row = remove.closest('[data-simple-order-item]'); clearPreview(row); row.remove(); sync(); }
     });
     form.addEventListener('submit', event => {
         const blank = rows().find(row => !field(row, 'catalog_key').value);
@@ -102,6 +119,7 @@ if (root && form) {
     function showCreate(show) {
         create.hidden = !show; grid.hidden = show; search.closest('.field').hidden = show;
         picker.querySelector('[data-catalog-add]').hidden = show;
+        picker.querySelector('[data-simple-custom]').hidden = show;
         picker.querySelector('[data-catalog-empty]').hidden = show || grid.childElementCount > 0;
         (show ? create.elements.name : search).focus();
     }
@@ -111,16 +129,23 @@ if (root && form) {
     }
     function select(key, row = activeRow) {
         if (!row?.isConnected) return;
-        const option = catalog[key];
-        if (field(row, 'catalog_key').value !== key) { field(row, 'id').value = ''; }
-        field(row, 'catalog_key').value = key; field(row, 'title').value = option.title;
-        row.querySelector('[data-simple-item-title]').textContent = option.title;
-        const image = row.querySelector('[data-simple-item-image]');
-        if (option.image_url) image.src = option.image_url; else image.removeAttribute('src');
-        image.hidden = !option.image_url;
-        sync(); focusAfterClose = field(row, 'quantity'); picker.close();
+        const changed = field(row, 'catalog_key').value !== key;
+        if (changed) {
+            field(row, 'id').value = '';
+            field(row, 'image').value = ''; field(row, 'image').setCustomValidity('');
+            field(row, 'remove_image').checked = false;
+            row.querySelector('[data-simple-image-error]').hidden = true;
+            clearPreview(row);
+            row.dataset.savedImage = key === 'custom' ? '' : (catalog[key].image_url || '');
+            field(row, 'title').value = key === 'custom' ? '' : catalog[key].title;
+        }
+        field(row, 'catalog_key').value = key;
+        if (key === 'custom') row.querySelector('[data-simple-photo]').open = true;
+        paintImage(row); sync();
+        focusAfterClose = field(row, key === 'custom' ? 'title' : 'quantity'); picker.close();
     }
     container.addEventListener('click', event => { const button = event.target.closest('[data-pick-simple-item]'); if (button) openPicker(button.closest('[data-simple-order-item]')); });
+    picker.querySelector('[data-simple-custom]').addEventListener('click', () => select('custom'));
     search.addEventListener('input', renderCatalog);
     grid.addEventListener('click', event => { const option = event.target.closest('[data-catalog-key]'); if (option) select(option.dataset.catalogKey); });
     picker.querySelector('[data-catalog-add]').addEventListener('click', () => showCreate(true));
@@ -153,6 +178,30 @@ if (root && form) {
             busy = false; submit.textContent = label; create.removeAttribute('aria-busy'); picker.querySelectorAll('button').forEach(button => { button.disabled = false; });
         }
     });
+    container.addEventListener('change', event => {
+        const row = event.target.closest('[data-simple-order-item]');
+        if (!row) return;
+        if (event.target === field(row, 'image')) {
+            clearPreview(row);
+            const file = event.target.files[0];
+            const invalid = file && (file.size > 8 * 1024 * 1024 || !/\.(jpe?g|png|webp)$/i.test(file.name) || (file.type && !/^image\/(jpeg|png|webp)$/.test(file.type)));
+            const message = invalid ? 'اختار صورة JPG أو PNG أو WebP بحجم حتى 8 ميجا.' : '';
+            event.target.setCustomValidity(message);
+            const error = row.querySelector('[data-simple-image-error]'); error.textContent = message; error.hidden = !invalid;
+            if (file && !invalid) { previews.set(row, URL.createObjectURL(file)); field(row, 'remove_image').checked = false; }
+            paintImage(row);
+            if (invalid) event.target.reportValidity();
+        }
+        if (event.target === field(row, 'remove_image')) {
+            if (event.target.checked) {
+                field(row, 'image').value = ''; field(row, 'image').setCustomValidity(''); clearPreview(row);
+                row.querySelector('[data-simple-image-error]').hidden = true;
+            }
+            paintImage(row);
+        }
+    });
+    window.addEventListener('pagehide', () => { for (const row of previews.keys()) clearPreview(row); });
+    rows().forEach(paintImage);
     const pdfs = document.getElementById('simple-pdfs');
     pdfs.addEventListener('change', () => {
         const files = [...pdfs.files];

@@ -28,7 +28,7 @@ class IndependentMediaService
 
     public function image(?string $path)
     {
-        abort_unless($path && str_starts_with($path, 'orders/manual-stock-images/') && Storage::disk('local')->exists($path), 404);
+        abort_unless($path && (str_starts_with($path, 'orders/manual-stock-images/') || str_starts_with($path, 'orders/simple-order-images/')) && Storage::disk('local')->exists($path), 404);
 
         return response()->file(Storage::disk('local')->path($path), ['X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, max-age=86400']);
     }

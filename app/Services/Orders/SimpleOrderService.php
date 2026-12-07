@@ -29,6 +29,13 @@ class SimpleOrderService
     private function requestHash(array $data): string
     {
         $values = collect($data)->except(['idempotency_key', 'version', 'pdfs'])->all();
+        foreach ($values['items'] as &$item) {
+            if (isset($item['image'])) {
+                $file = $item['image'];
+                $item['image'] = [app(IndependentMediaService::class)->filename($file), $file->getSize(), hash_file('sha256', $file->getRealPath())];
+            }
+        }
+        unset($item);
         if (! empty($data['pdfs'])) {
             $values['pdfs'] = array_map(fn ($file) => [app(IndependentMediaService::class)->filename($file), $file->getSize(), hash_file('sha256', $file->getRealPath())], $data['pdfs']);
         }
@@ -70,10 +77,16 @@ class SimpleOrderService
                 foreach (array_values($data['items']) as $index => $item) {
                     $key = $item['catalog_key'] ?? 'custom';
                     $previous = isset($item['id']) ? $savedItems->get($item['id']) : null;
-                    if ((! empty($item['id']) && ! $previous) || (! isset($catalog[$key]) && (! $previous || $previous->catalog_key !== $key))) {
-                        throw ValidationException::withMessages(['items.'.$index.'.catalog_key' => 'اختار صنفًا من الستوك اليدوي.']);
+                    if ((! empty($item['id']) && ! $previous) || ($key !== 'custom' && ! isset($catalog[$key]) && (! $previous || $previous->catalog_key !== $key))) {
+                        throw ValidationException::withMessages(['items.'.$index.'.catalog_key' => 'اختار صنفًا من الستوك اليدوي أو أضف صنفًا خاصًا بالطلب.']);
                     }
-                    $image = $previous && $previous->catalog_key === $key && $previous->image_path ? $previous->image_path : ($catalog[$key]->image_path ?? null);
+                    if (! empty($item['remove_image']) && isset($item['image'])) {
+                        throw ValidationException::withMessages(['items.'.$index.'.image' => 'اختار إرفاق صورة جديدة أو حذف الصورة الحالية.']);
+                    }
+                    $image = $previous && $previous->catalog_key === $key ? $previous->image_path : ($catalog[$key]->image_path ?? null);
+                    if (! empty($item['remove_image'])) {
+                        $image = null;
+                    }
                     $price = Money::parse($item['unit_price']);
                     $quantity = (int) $item['quantity'];
                     if ($quantity < 1 || ($price > 0 && $quantity > intdiv(self::MAX_CENTS, $price))) {
@@ -106,6 +119,13 @@ class SimpleOrderService
                     $order->version++;
                 }
                 $order->save();
+                foreach (array_values($data['items']) as $index => $item) {
+                    if (isset($item['image'])) {
+                        $path = app(IndependentMediaService::class)->store($item['image'], 'simple-order-images');
+                        $written[] = $path;
+                        $items[$index]['image_path'] = $path;
+                    }
+                }
                 $order->items()->delete();
                 $order->items()->createMany($items);
                 $order->attachments()->whereIn('id', $remove)->delete();

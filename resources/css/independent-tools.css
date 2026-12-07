@@ -118,3 +118,13 @@
     .simple-order-cards { padding: 10px; gap: 10px; }
     .simple-order-card-product img, .simple-order-card-product .simple-image-placeholder { height: 145px; }
 }
+
+.simple-picker-modes { display: flex; flex-wrap: wrap; gap: 7px; }
+.simple-accounts .simple-order-item-main { min-width: 0; gap: 6px; }
+.simple-line-photo { font-size: 11px; color: var(--muted); min-width: 0; }
+.simple-line-photo > summary { cursor: pointer; padding-block: 4px; color: var(--primary); }
+.simple-line-photo > .field { margin-top: 5px; gap: 5px; }
+.simple-accounts .simple-line-photo input[type=file] { width: 100%; min-width: 0; max-width: 100%; height: auto; font-size: 11px; padding: 4px; }
+.simple-photo-remove { display: flex; gap: 5px; align-items: center; font-size: 11px; }
+.simple-line-photo .field__hint { font-size: 10px; line-height: 1.6; }
+@media (max-width: 600px) { .simple-picker-modes { width: 100%; } .simple-picker-modes > .btn { flex: 1; } }

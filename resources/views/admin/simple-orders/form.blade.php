@@ -22,7 +22,7 @@
                 <x-ui.panel title="العميل والتوصيل" icon="user-round">
                     <div class="form-grid"><x-ui.input name="customer_name" label="اسم العميل" :value="$order->customer_name" maxlength="200" required autofocus /><x-ui.input name="phone" label="الهاتف" :value="$order->phone" maxlength="25" inputmode="tel" dir="ltr" required /><x-ui.input name="alternate_phone" label="هاتف آخر (اختياري)" :value="$order->alternate_phone" maxlength="25" inputmode="tel" dir="ltr" /><x-ui.input name="delivery_date" label="موعد التسليم (اختياري)" type="date" :value="$order->delivery_date?->format('Y-m-d')" /><x-ui.input name="aramex_code" label="كود أراميكس (اختياري)" :value="$order->aramex_code" maxlength="100" dir="ltr" /><x-ui.input name="address" label="العنوان (اختياري)" :value="$order->address" maxlength="3000" :span="true" /></div>
                 </x-ui.panel>
-                <x-ui.panel title="الأصناف" description="أصناف الستوك اليدوي فقط. اختار الصنف، ثم حدّد الكمية والسعر." icon="package" :flush="true">
+                <x-ui.panel title="الأصناف" description="اختار من الستوك اليدوي، أو أضف صنفًا خاصًا بالطلب باسمه وصورته." icon="package" :flush="true">
                     <div class="simple-order-items" id="simple-order-items">@foreach($items as $index => $row)@include('admin.simple-orders.item-row', compact('index', 'row', 'catalog'))@endforeach</div>
                     <div class="simple-order-add"><button type="button" class="btn btn-outline" id="simple-add-item"><i data-lucide="plus" aria-hidden="true"></i>إضافة صنف</button><span class="field__hint">الاختيار لا يخصم من المخزون.</span></div>
                 </x-ui.panel>
@@ -32,7 +32,7 @@
                 </x-ui.panel>
                 <x-ui.panel title="ملفات الطلب" description="PDF اختياري · حتى 10 ملفات جديدة، كل ملف بحد أقصى 20 ميجا." icon="paperclip">
                     <div class="field"><label class="field__label" for="simple-pdfs">إرفاق ملفات PDF</label><input type="file" name="pdfs[]" id="simple-pdfs" accept="application/pdf,.pdf" multiple><small class="field__hint" data-pdf-selection>تقدر تضيف ملفات أخرى عند تعديل الطلب.</small></div>
-                    @if($errors->any())<p class="field__hint">لو كنت اخترت ملفات قبل الحفظ، اختارها مرة أخرى.</p>@endif
+                    @if($errors->any())<p class="field__hint">لو كنت اخترت صورًا أو ملفات قبل الحفظ، اختارها مرة أخرى.</p>@endif
                     @if($order->exists)@foreach($order->attachments as $file)<div class="simple-file-row"><a href="{{ route('admin.simple-orders.attachments.download', [$order, $file]) }}">{{ $file->file_name }}</a><label><input type="checkbox" name="remove_attachments[]" value="{{ $file->id }}" @checked(in_array($file->id, old('remove_attachments', [])))> حذف</label></div>@endforeach @endif
                 </x-ui.panel>
             </div>
@@ -51,8 +51,8 @@
 @section('quick-add')<a href="{{ route('admin.simple-orders.create') }}"><span class="icon-tile"><i data-lucide="clipboard-plus" aria-hidden="true"></i></span>أوردر جديد</a>@endsection
 
 @push('modals')
-<x-ui.modal id="simple-item-picker" title="اختيار صنف" description="أصناف الستوك اليدوي" size="lg" class="simple-accounts simple-picker">
-    <div class="simple-picker-toolbar"><div class="field"><label class="sr-only" for="simple-catalog-search">ابحث عن صنف</label><input id="simple-catalog-search" type="search" placeholder="ابحث باسم الصنف…" autocomplete="off"></div><button type="button" class="btn btn-primary" data-catalog-add>إضافة صنف جديد</button></div>
+<x-ui.modal id="simple-item-picker" title="اختيار صنف" description="اختار من الستوك، أو سجّل صنفًا خاصًا بهذا الطلب فقط." size="lg" class="simple-accounts simple-picker">
+    <div class="simple-picker-toolbar"><div class="field"><label class="sr-only" for="simple-catalog-search">ابحث عن صنف</label><input id="simple-catalog-search" type="search" placeholder="ابحث باسم الصنف…" autocomplete="off"></div><div class="simple-picker-modes"><button type="button" class="btn btn-primary" data-simple-custom>صنف خاص للطلب</button><button type="button" class="btn btn-outline" data-catalog-add>إضافة صنف للستوك</button></div></div>
     <form id="simple-catalog-create" action="{{ route('admin.simple-orders.catalog.store') }}" enctype="multipart/form-data" method="post" data-no-lock hidden>
         @csrf<input type="hidden" name="idempotency_key" value="{{ Str::uuid() }}">
         <div class="form-grid"><x-ui.input name="name" label="اسم الصنف" maxlength="160" required /><x-ui.input name="unit" label="الوحدة" value="قطعة" maxlength="30" required /><div class="field span-full"><label class="field__label" for="catalog-image">صورة الصنف (اختياري)</label><input id="catalog-image" type="file" name="image" accept="image/jpeg,image/png,image/webp"><small class="field__hint">JPG أو PNG أو WebP · حتى 8 ميجا.</small></div></div>

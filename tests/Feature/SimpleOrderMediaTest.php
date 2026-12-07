@@ -94,7 +94,7 @@ class SimpleOrderMediaTest extends TestCase
         $this->assertDatabaseCount('manual_stock_movements', 0);
         $this->get($response->json('item.image_url'))->assertOk();
         $this->get(route('admin.manual-stock.index'))->assertForbidden();
-        $this->post(route('admin.simple-orders.store'), $this->payload($item, ['items' => [['catalog_key' => 'custom', 'title' => 'غير مسجل', 'quantity' => 1, 'unit_price' => '1']]]))->assertSessionHasErrors('items.0.catalog_key');
+        $this->post(route('admin.simple-orders.store'), $this->payload($item, ['items' => [['catalog_key' => 'product:999999', 'title' => 'غير مسجل', 'quantity' => 1, 'unit_price' => '1']]]))->assertSessionHasErrors('items.0.catalog_key');
         $this->assertSame(['manual:'.$item->id], array_keys(app(SimpleOrderService::class)->catalog()));
     }
 

@@ -149,3 +149,55 @@ test('simple order entry is fast, totals are exact, invoice is on the left and e
     await expect(page.locator('[data-stock-item]').filter({ hasText: 'صنف بصورة من صفحة الستوك' }).locator('img')).toBeVisible();
     expect(errors).toEqual([]);
 });
+
+
+test('customer-only items keep their own names and images without entering the stock catalog', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await login(page);
+    await page.goto('/admin/simple-orders/create');
+    await page.locator('[name=customer_name]').fill('أحمد الكروت الخاصة');
+    await page.locator('[name=phone]').fill('01012345678');
+    const rows = page.locator('[data-simple-order-item]');
+    const picker = page.locator('#simple-item-picker');
+    await rows.first().locator('[data-pick-simple-item]').click();
+    const stockCount = await picker.locator('[data-catalog-key]').count();
+    await picker.locator('[data-simple-custom]').click();
+    await expect(rows.first().locator('[data-simple-field=title]')).toBeFocused();
+    await rows.first().locator('[data-simple-field=title]').fill('كروت أحمد');
+    await rows.first().locator('[data-simple-field=quantity]').fill('100');
+    await rows.first().locator('[data-simple-field=unit_price]').fill('2.25');
+    await rows.first().locator('[data-simple-field=image]').setInputFiles('storage/framework/testing/product-design.png');
+    await expect(rows.first().locator('[data-simple-item-image]')).toBeVisible();
+    await page.locator('#simple-add-item').click();
+    await picker.locator('[data-simple-custom]').click();
+    await rows.nth(1).locator('[data-simple-field=title]').fill('استيكر أحمد');
+    await rows.nth(1).locator('[data-simple-field=quantity]').fill('50');
+    await rows.nth(1).locator('[data-simple-field=unit_price]').fill('1');
+    await rows.nth(1).locator('[data-simple-field=image]').setInputFiles('storage/framework/testing/product-design.png');
+    await expect(page.locator('[data-simple-invoice=total]')).toContainText('275');
+    await snapshot(page, 'simple-custom-items');
+    await page.locator('#simple-order-save').click();
+    await page.waitForURL(/\/admin\/simple-orders\/\d+$/);
+    await expect(page.locator('main')).toContainText('كروت أحمد');
+    await expect(page.locator('.simple-detail-image')).toHaveCount(2);
+    const image = await page.locator('.simple-detail-image').first().getAttribute('src');
+    await page.getByRole('link', { name: 'تعديل الأوردر', exact: true }).click();
+    await expect(rows.first().locator('[data-simple-field=title]')).toHaveValue('كروت أحمد');
+    await rows.first().locator('[data-simple-field=title]').fill('كروت أحمد المعدلة');
+    await page.locator('[name=aramex_code]').fill('ARMX-CUSTOM');
+    await page.locator('#simple-order-save').click();
+    await page.waitForURL(/\/admin\/simple-orders\/\d+$/);
+    await expect(page.locator('main')).toContainText('كروت أحمد المعدلة');
+    await expect(page.locator('.simple-detail-image')).toHaveCount(2);
+    expect((await page.request.get(image)).status()).toBe(404); // Replaced line IDs cannot expose an unrelated line.
+    await page.goto('/admin/simple-orders?q=ARMX-CUSTOM');
+    await expect(page.locator('.simple-order-card')).toHaveCount(1);
+    await expect(page.locator('.simple-order-card img')).toHaveCount(2);
+    await page.goto('/admin/simple-orders/create');
+    await rows.first().locator('[data-pick-simple-item]').click();
+    await expect(picker.locator('[data-catalog-key]')).toHaveCount(stockCount);
+    await page.locator('#simple-catalog-search').fill('كروت أحمد');
+    await expect(picker.locator('[data-catalog-key]')).toHaveCount(0);
+    expect(errors).toEqual([]);
+});

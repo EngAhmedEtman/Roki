@@ -69,11 +69,13 @@ class SimpleOrderRequest extends FormRequest
             'items.*.catalog_key' => ['nullable', 'string', 'regex:/^(?:(?:design|product|manual):\d+|custom)$/D'],
             'items.*.title' => ['required', 'string', 'max:255'], 'items.*.quantity' => ['required', 'integer', 'min:1', 'max:1000000'],
             'items.*.unit_price' => $money,
+            'items.*.image' => ['nullable', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:8192', 'dimensions:max_width=12000,max_height=12000'],
+            'items.*.remove_image' => ['nullable', 'boolean'],
         ];
     }
 
     public function attributes(): array
     {
-        return ['customer_name' => 'اسم العميل', 'phone' => 'الهاتف', 'alternate_phone' => 'الهاتف الآخر', 'address' => 'العنوان', 'delivery_date' => 'موعد التسليم', 'shipping' => 'الشحن', 'discount' => 'الخصم', 'extra' => 'الإضافات', 'items.*.title' => 'اسم الصنف', 'items.*.quantity' => 'الكمية', 'items.*.unit_price' => 'سعر الوحدة'];
+        return ['customer_name' => 'اسم العميل', 'phone' => 'الهاتف', 'alternate_phone' => 'الهاتف الآخر', 'address' => 'العنوان', 'delivery_date' => 'موعد التسليم', 'shipping' => 'الشحن', 'discount' => 'الخصم', 'extra' => 'الإضافات', 'items.*.title' => 'اسم الصنف', 'items.*.quantity' => 'الكمية', 'items.*.unit_price' => 'سعر الوحدة', 'items.*.image' => 'صورة الصنف الخاصة بالطلب'];
     }
 }
