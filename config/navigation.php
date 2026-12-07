@@ -5,8 +5,9 @@ return [
     '' => [
         ['admin.dashboard', 'dashboard.view', 'الرئيسية', 'layout-dashboard', 'admin.dashboard'],
     ],
-    'حسابات مستقلة' => [
+    'متابعة مستقلة' => [
         ['admin.simple-accounts.index', 'simple_accounts.manage', 'الحسابات المبسطة', 'notebook-pen', 'admin.simple-accounts.*'],
+        ['admin.manual-stock.index', 'manual_stock.manage', 'الستوك اليدوي', 'boxes', 'admin.manual-stock.*'],
     ],
     'المبيعات' => [
         ['admin.orders.index', 'orders.view', 'الطلبات', 'clipboard-list', 'admin.orders.*'],

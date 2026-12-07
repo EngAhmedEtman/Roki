@@ -11,6 +11,7 @@ class SimpleAccountEntry extends Model
         'expense' => 'مصروف',
         'courier_due' => 'مستحق شحن',
         'courier_collection' => 'تحصيل شحن',
+        'courier_adjustment' => 'تسوية مستحق الشحن',
     ];
 
     public const CATEGORIES = [
@@ -23,7 +24,7 @@ class SimpleAccountEntry extends Model
 
     protected function casts(): array
     {
-        return ['amount_cents' => 'integer', 'occurred_on' => 'date', 'voided_at' => 'datetime'];
+        return ['amount_cents' => 'integer', 'balance_before_cents' => 'integer', 'balance_after_cents' => 'integer', 'occurred_on' => 'date', 'voided_at' => 'datetime'];
     }
 
     public function scopeActive($query)
@@ -45,6 +46,7 @@ class SimpleAccountEntry extends Model
         return match ($this->type) {
             'courier_due' => $this->amount_cents,
             'courier_collection' => -$this->amount_cents,
+            'courier_adjustment' => $this->amount_cents,
             default => 0,
         };
     }

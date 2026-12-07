@@ -5,6 +5,7 @@ namespace App\Services\Finance;
 use App\Models\SimpleAccountBook;
 use App\Models\SimpleAccountEntry;
 use App\Services\ActivityLogger;
+use App\Support\CairoDate;
 use App\Support\Money;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -83,7 +84,7 @@ class SimpleAccountService
                 return;
             }
             $entry->update(['voided_at' => now(), 'voided_by' => auth()->id()]);
-            if ($entry->type === 'courier_due') {
+            if (in_array($entry->type, ['courier_due', 'courier_adjustment'], true)) {
                 $this->assertCourierBalance($book);
             }
             ActivityLogger::log('simple_accounts.voided', $entry);
@@ -93,7 +94,7 @@ class SimpleAccountService
     private function assertCourierBalance(SimpleAccountBook $book): void
     {
         $balance = $book->opening_courier_cents;
-        foreach ($book->entries()->active()->whereIn('type', ['courier_due', 'courier_collection'])->orderBy('occurred_on')->orderBy('id')->get() as $entry) {
+        foreach ($book->entries()->active()->whereIn('type', ['courier_due', 'courier_collection', 'courier_adjustment'])->orderBy('occurred_on')->orderBy('id')->get() as $entry) {
             $balance += $entry->courierEffect();
             if ($balance < 0) {
                 throw ValidationException::withMessages(['amount' => 'العملية تجعل تحصيل الشحن أكبر من المستحق في تاريخ التحصيل. راجع المبلغ والتاريخ والمستحقات المسجلة.']);
@@ -110,11 +111,58 @@ class SimpleAccountService
 
         return [
             'cash' => $book->opening_cash_cents + $income + $collected - $expenses,
-            'courier' => $book->opening_courier_cents + (int) ($totals['courier_due'] ?? 0) - $collected,
+            'courier' => $book->opening_courier_cents + (int) ($totals['courier_due'] ?? 0) - $collected + (int) ($totals['courier_adjustment'] ?? 0),
             'income' => $income,
             'expenses' => $expenses,
             'collected' => $collected,
             'categories' => $book->entries()->active()->where('type', 'expense')->selectRaw('category, SUM(amount_cents) as total')->groupBy('category')->pluck('total', 'category'),
+        ];
+    }
+
+    public function adjustCourier(array $data): SimpleAccountEntry
+    {
+        return DB::transaction(function () use ($data) {
+            $book = $this->lockBook();
+            if (! $book->started_on) {
+                throw ValidationException::withMessages(['target_balance' => 'حدّد أرصدة البداية أولًا.']);
+            }
+            $target = Money::parse($data['target_balance']);
+            $existing = $book->entries()->where('idempotency_key', $data['idempotency_key'])->first();
+            if ($existing) {
+                if ($existing->type !== 'courier_adjustment' || $existing->balance_after_cents !== $target || $existing->notes !== ($data['adjustment_notes'] ?? null)) {
+                    throw ValidationException::withMessages(['target_balance' => 'طلب التسوية محفوظ ببيانات مختلفة. حدّث الصفحة.']);
+                }
+
+                return $existing;
+            }
+            $before = $this->summary($book)['courier'];
+            if ($before !== (int) $data['expected_courier']) {
+                throw ValidationException::withMessages(['target_balance' => 'رصيد شركة الشحن اتغير منذ فتح الصفحة. حدّث الصفحة وراجع الرصيد قبل التسوية.']);
+            }
+            if ($before === $target) {
+                throw ValidationException::withMessages(['target_balance' => 'الرصيد الجديد يساوي الرصيد الحالي؛ لا توجد تسوية لتسجيلها.']);
+            }
+            $entry = $book->entries()->create([
+                'idempotency_key' => $data['idempotency_key'], 'type' => 'courier_adjustment',
+                'amount_cents' => $target - $before, 'balance_before_cents' => $before, 'balance_after_cents' => $target,
+                'occurred_on' => CairoDate::today(), 'notes' => $data['adjustment_notes'] ?? null, 'created_by' => auth()->id(),
+            ]);
+            $this->assertCourierBalance($book);
+            ActivityLogger::log('simple_accounts.courier_adjusted', $entry, ['before_cents' => $before, 'after_cents' => $target]);
+
+            return $entry;
+        }, 5);
+    }
+
+    public function periodSummary(SimpleAccountBook $book, string $month): array
+    {
+        $query = $book->entries()->active()->whereDateBetween('occurred_on', CairoDate::monthRange($month));
+        $totals = (clone $query)->selectRaw('type, SUM(amount_cents) as total')->groupBy('type')->pluck('total', 'type');
+
+        return [
+            'income' => (int) ($totals['income'] ?? 0), 'expenses' => (int) ($totals['expense'] ?? 0),
+            'collected' => (int) ($totals['courier_collection'] ?? 0),
+            'categories' => (clone $query)->where('type', 'expense')->selectRaw('category, SUM(amount_cents) as total')->groupBy('category')->pluck('total', 'category'),
         ];
     }
 }

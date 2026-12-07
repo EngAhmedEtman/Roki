@@ -17,7 +17,7 @@ class SimpleAccountRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
-        foreach (['amount', 'opening_cash', 'opening_courier'] as $field) {
+        foreach (['amount', 'opening_cash', 'opening_courier', 'target_balance'] as $field) {
             if (is_string($this->input($field))) {
                 $this->merge([$field => Money::normalize($this->input($field))]);
             }
@@ -31,10 +31,17 @@ class SimpleAccountRequest extends FormRequest
         if ($this->routeIs('admin.simple-accounts.open')) {
             return ['opening_cash' => $money, 'opening_courier' => $money, 'started_on' => $date];
         }
+        if ($this->routeIs('admin.simple-accounts.adjust-courier')) {
+            return [
+                'idempotency_key' => ['required', 'uuid'], 'target_balance' => $money,
+                'expected_courier' => ['required', 'integer', 'min:0'], 'adjustment_notes' => ['nullable', 'string', 'max:1000'],
+                'view_month' => ['nullable', 'regex:/^(?:all|\d{4}-(?:0[1-9]|1[0-2]))$/D'],
+            ];
+        }
 
         return [
             'idempotency_key' => ['required', 'uuid'],
-            'type' => ['required', Rule::in(array_keys(SimpleAccountEntry::TYPES))],
+            'type' => ['required', Rule::in(array_diff(array_keys(SimpleAccountEntry::TYPES), ['courier_adjustment']))],
             'amount' => [...$money, function ($attribute, $value, $fail) {
                 if (is_string($value) && preg_match('/^\d{1,12}(?:\.\d{1,2})?$/D', $value) && Money::parse($value) === 0) {
                     $fail('المبلغ يجب أن يكون أكبر من صفر.');
@@ -43,6 +50,7 @@ class SimpleAccountRequest extends FormRequest
             'category' => ['exclude_unless:type,expense', 'required', Rule::in(array_keys(SimpleAccountEntry::CATEGORIES))],
             'occurred_on' => $date,
             'notes' => ['nullable', 'string', 'max:1000'],
+            'view_month' => ['nullable', 'regex:/^(?:all|\d{4}-(?:0[1-9]|1[0-2]))$/D'],
         ];
     }
 

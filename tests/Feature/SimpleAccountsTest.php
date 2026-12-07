@@ -48,7 +48,7 @@ class SimpleAccountsTest extends TestCase
 
     public function test_opening_screen_and_initialized_screen_render_in_the_existing_shell(): void
     {
-        $this->get(route('admin.simple-accounts.index'))->assertOk()->assertSee('ابدأ برصيدك الحالي')->assertSee('سجل مستقل');
+        $this->get(route('admin.simple-accounts.index'))->assertOk()->assertSee('ابدأ برصيدك الحالي')->assertSee('الحسابات المبسطة');
         $this->open('0', '0');
         $this->get(route('admin.simple-accounts.index'))->assertOk()->assertSee('سجّل حركة جديدة')->assertSee('لسه مفيش حركات')->assertDontSee('ابدأ برصيدك الحالي');
     }

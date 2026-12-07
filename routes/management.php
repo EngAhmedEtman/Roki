@@ -3,6 +3,7 @@
 use App\Http\Controllers\CustodyController;
 use App\Http\Controllers\FinanceController as F;
 use App\Http\Controllers\InventoryController;
+use App\Http\Controllers\ManualStockController;
 use App\Http\Controllers\OrderFinanceController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SetupController;
@@ -13,8 +14,15 @@ Route::middleware(['auth', 'active', 'staff'])->prefix('admin')->name('admin.')-
     Route::middleware('can:simple_accounts.manage')->prefix('simple-accounts')->name('simple-accounts.')->group(function () {
         Route::get('/', [SimpleAccountController::class, 'index'])->name('index');
         Route::post('opening', [SimpleAccountController::class, 'open'])->name('open');
+        Route::post('courier-adjustment', [SimpleAccountController::class, 'adjustCourier'])->name('adjust-courier');
         Route::post('entries', [SimpleAccountController::class, 'store'])->name('store');
         Route::post('entries/{entry}/void', [SimpleAccountController::class, 'void'])->name('void');
+    });
+    Route::middleware('can:manual_stock.manage')->prefix('manual-stock')->name('manual-stock.')->group(function () {
+        Route::get('/', [ManualStockController::class, 'index'])->name('index');
+        Route::post('items', [ManualStockController::class, 'store'])->name('items.store');
+        Route::post('items/{item}', [ManualStockController::class, 'update'])->name('items.update');
+        Route::post('movements', [ManualStockController::class, 'move'])->name('move');
     });
     Route::get('treasury', [F::class, 'treasury'])->middleware('can:accounts.view')->name('treasury');
     Route::get('accounts/{account}', [F::class, 'account'])->middleware('can:accounts.view')->name('accounts.show');

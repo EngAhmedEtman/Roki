@@ -1,8 +1,12 @@
 import { parseCents } from './finance-math.js';
 
 const root = document.querySelector('[data-simple-accounts]');
-const form = root?.querySelector('#simple-entry-form');
-if (form) {
+const dialog = document.getElementById('simple-entry-modal');
+const form = dialog?.querySelector('form');
+const money = cents => `${(cents / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })} ج.م`;
+if (root && form) {
+    let opener;
+    dialog.addEventListener('close', () => opener?.focus());
     const cash = Number(root.dataset.cash);
     const courier = Number(root.dataset.courier);
     const amount = form.elements.amount;
@@ -12,10 +16,9 @@ if (form) {
     const messages = {
         income: 'الإيراد يزود الرصيد المتاح عندك.',
         expense: 'المصروف يتخصم من الرصيد المتاح. اختار التصنيف المناسب.',
-        courier_due: 'اكتب المستحق الجديد فقط، وليس إجمالي المستحق. يزيد المبلغ عند الشحن ولا يغير الرصيد المتاح.',
+        courier_due: 'اكتب المستحق الجديد فقط، وليس إجمالي المستحق عند الشركة.',
         courier_collection: 'المبلغ اللي استلمته يزيد رصيدك المتاح ويتخصم من مستحقات الشحن، ولا يُحسب كإيراد جديد.',
     };
-    const money = cents => `${(cents / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })} ج.م`;
     function sync() {
         const type = form.elements.type.value;
         help.textContent = messages[type] ?? '';
@@ -34,18 +37,30 @@ if (form) {
     }
     form.addEventListener('input', sync);
     form.addEventListener('change', sync);
+    form.addEventListener('reset', () => queueMicrotask(sync));
     document.addEventListener('click', event => {
-        const shortcut = event.target.closest('[data-simple-choose]');
-        if (!shortcut) return;
-        const radio = [...form.querySelectorAll('[name=type]')].find(input => input.value === shortcut.dataset.simpleChoose);
-        if (!radio) return;
-        event.preventDefault();
-        shortcut.closest('dialog')?.close();
-        radio.checked = true;
-        radio.dispatchEvent(new Event('change', { bubbles: true }));
-        form.scrollIntoView({ block: 'start' });
-        amount.focus({ preventScroll: true });
+        const trigger = event.target.closest('[data-modal-open="simple-entry-modal"]');
+        if (!trigger) return;
+        const parent = trigger.closest('dialog');
+        opener = parent && parent !== dialog ? document.querySelector('.page-header [data-modal-open="simple-entry-modal"]') : trigger;
+        if (parent && parent !== dialog) parent.close();
+        setTimeout(() => {
+            const type = trigger.dataset.simpleChoose;
+            const radio = [...form.querySelectorAll('[name=type]')].find(input => input.value === type);
+            if (radio) { radio.checked = true; radio.dispatchEvent(new Event('change', { bubbles: true })); }
+            sync();
+        }, 0);
     });
     sync();
-    form.querySelector('[aria-invalid="true"]')?.focus();
+}
+const adjustment = document.querySelector('#simple-courier-adjustment form');
+if (root && adjustment) {
+    const target = adjustment.elements.target_balance;
+    const sync = () => {
+        const value = parseCents(target.value);
+        adjustment.querySelector('[data-adjustment-difference]').textContent = value === null ? '—' : money(value - Number(root.dataset.courier));
+    };
+    adjustment.addEventListener('input', sync);
+    adjustment.addEventListener('reset', () => queueMicrotask(sync));
+    sync();
 }
