@@ -10,6 +10,7 @@ use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SetupController;
 use App\Http\Controllers\SimpleAccountController;
 use App\Http\Controllers\SimpleOrderController;
+use App\Http\Controllers\SimpleOrderMediaController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth', 'active', 'staff'])->prefix('admin')->name('admin.')->group(function () {
@@ -23,6 +24,11 @@ Route::middleware(['auth', 'active', 'staff'])->prefix('admin')->name('admin.')-
     Route::middleware('can:simple_orders.manage')->prefix('simple-orders')->name('simple-orders.')->group(function () {
         Route::get('/', [SimpleOrderController::class, 'index'])->name('index');
         Route::get('create', [SimpleOrderController::class, 'create'])->name('create');
+        Route::post('catalog', [SimpleOrderMediaController::class, 'store'])->name('catalog.store');
+        Route::get('catalog/{item}/image', [SimpleOrderMediaController::class, 'catalogImage'])->name('catalog-image');
+        Route::get('{simpleOrder}/items/{item}/image', [SimpleOrderMediaController::class, 'itemImage'])->name('items.image');
+        Route::get('{simpleOrder}/pdfs', [SimpleOrderMediaController::class, 'downloadAll'])->name('pdfs');
+        Route::get('{simpleOrder}/pdfs/{attachment}', [SimpleOrderMediaController::class, 'download'])->name('attachments.download');
         Route::post('/', [SimpleOrderController::class, 'store'])->name('store');
         Route::get('{simpleOrder}/edit', [SimpleOrderController::class, 'edit'])->name('edit');
         Route::post('{simpleOrder}', [SimpleOrderController::class, 'update'])->name('update');
@@ -38,6 +44,7 @@ Route::middleware(['auth', 'active', 'staff'])->prefix('admin')->name('admin.')-
     Route::middleware('can:manual_stock.manage')->prefix('manual-stock')->name('manual-stock.')->group(function () {
         Route::get('/', [ManualStockController::class, 'index'])->name('index');
         Route::post('items', [ManualStockController::class, 'store'])->name('items.store');
+        Route::get('items/{item}/image', [ManualStockController::class, 'image'])->name('items.image');
         Route::post('items/{item}', [ManualStockController::class, 'update'])->name('items.update');
         Route::post('movements', [ManualStockController::class, 'move'])->name('move');
     });

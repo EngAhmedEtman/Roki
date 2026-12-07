@@ -12,11 +12,14 @@ class ManualStockRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()->can('manual_stock.manage');
+        return $this->user()->can($this->routeIs('admin.simple-orders.catalog.store') ? 'simple_orders.manage' : 'manual_stock.manage');
     }
 
     protected function prepareForValidation(): void
     {
+        if ($this->routeIs('admin.simple-orders.catalog.store')) {
+            $this->merge(['opening_quantity' => '0']);
+        }
         foreach (['quantity', 'opening_quantity'] as $field) {
             if (is_string($this->input($field))) {
                 $this->merge([$field => Money::normalize($this->input($field))]);
@@ -27,7 +30,7 @@ class ManualStockRequest extends FormRequest
     public function rules(): array
     {
         $quantity = ['required', 'string', 'regex:/^\d{1,9}(?:\.\d{1,3})?$/D'];
-        if ($this->routeIs('admin.manual-stock.items.*')) {
+        if ($this->routeIs('admin.manual-stock.items.*', 'admin.simple-orders.catalog.store')) {
             $item = $this->route('item');
             $key = $this->input('idempotency_key');
             $existing = $item ?? (is_string($key) && Str::isUuid($key) ? ManualStockItem::where('creation_key', $key)->first() : null);
@@ -37,6 +40,7 @@ class ManualStockRequest extends FormRequest
                 'unit' => ['required', 'string', 'max:30'],
                 'idempotency_key' => [$item ? 'nullable' : 'required', 'uuid'],
                 'opening_quantity' => $item ? ['exclude'] : $quantity,
+                'image' => ['nullable', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:8192', 'dimensions:max_width=12000,max_height=12000'],
             ];
         }
 

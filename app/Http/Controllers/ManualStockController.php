@@ -5,12 +5,11 @@ namespace App\Http\Controllers;
 use App\Http\Requests\ManualStockRequest;
 use App\Models\ManualStockItem;
 use App\Models\ManualStockMovement;
-use App\Services\ActivityLogger;
+use App\Services\IndependentMediaService;
 use App\Services\Inventory\ManualStockService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 
 class ManualStockController extends Controller
 {
@@ -39,19 +38,16 @@ class ManualStockController extends Controller
         return to_route('admin.manual-stock.index')->with('success', 'تمت إضافة المنتج للستوك اليدوي.');
     }
 
-    public function update(ManualStockRequest $request, ManualStockItem $item)
+    public function update(ManualStockRequest $request, ManualStockItem $item, ManualStockService $service)
     {
-        DB::transaction(function () use ($request, $item) {
-            ManualStockItem::whereKey($item->id)->increment('revision');
-            $item = $item->fresh();
-            if ($item->unit !== $request->validated('unit') && $item->movements()->exists()) {
-                throw ValidationException::withMessages(['unit' => 'المنتج له حركات؛ لا يمكن تغيير وحدة القياس حتى تظل الكميات السابقة واضحة.']);
-            }
-            $item->update(collect($request->validated())->only(['name', 'unit'])->all());
-            ActivityLogger::log('manual_stock.updated', $item);
-        }, 5);
+        $service->update($item, $request->validated());
 
         return to_route('admin.manual-stock.index')->with('success', 'تم حفظ بيانات المنتج.');
+    }
+
+    public function image(ManualStockItem $item, IndependentMediaService $media)
+    {
+        return $media->image($item->image_path);
     }
 
     public function move(ManualStockRequest $request, ManualStockService $service)

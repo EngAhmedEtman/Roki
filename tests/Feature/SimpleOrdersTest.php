@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Design;
+use App\Models\ManualStockItem;
 use App\Models\Product;
 use App\Models\Role;
 use App\Models\SimpleOrder;
@@ -24,7 +25,9 @@ class SimpleOrdersTest extends TestCase
 
     private function payload(array $extra = []): array
     {
-        return array_replace(['customer_name' => 'عميل الأوردر البسيط', 'phone' => '٠١٠١٢٣٤٥٦٧٨', 'address' => 'القاهرة', 'status' => 'new', 'shipping' => '15', 'discount' => '5.10', 'extra' => '1.25', 'idempotency_key' => (string) Str::uuid(), 'items' => [['catalog_key' => 'custom', 'title' => 'كروت', 'quantity' => '٢', 'unit_price' => '١٠٫١٠'], ['catalog_key' => 'custom', 'title' => 'شوكولاتة', 'quantity' => '3', 'unit_price' => '20.05']]], $extra);
+        $manual = ManualStockItem::firstOrCreate(['name' => 'كروت'], ['unit' => 'قطعة', 'creation_key' => (string) Str::uuid()]);
+
+        return array_replace(['customer_name' => 'عميل الأوردر البسيط', 'phone' => '٠١٠١٢٣٤٥٦٧٨', 'address' => 'القاهرة', 'status' => 'new', 'shipping' => '15', 'discount' => '5.10', 'extra' => '1.25', 'idempotency_key' => (string) Str::uuid(), 'items' => [['catalog_key' => 'manual:'.$manual->id, 'title' => 'كروت', 'quantity' => '٢', 'unit_price' => '١٠٫١٠'], ['catalog_key' => 'manual:'.$manual->id, 'title' => 'شوكولاتة', 'quantity' => '3', 'unit_price' => '20.05']]], $extra);
     }
 
     public function test_exact_totals_arabic_input_and_invoice_pages(): void
@@ -67,7 +70,7 @@ class SimpleOrdersTest extends TestCase
     public function test_invalid_amounts_discount_and_overflow_do_not_create_partial_orders(): void
     {
         $this->post(route('admin.simple-orders.store'), $this->payload(['discount' => '1000']))->assertSessionHasErrors('discount');
-        $this->post(route('admin.simple-orders.store'), $this->payload(['items' => [['title' => 'ضخم', 'quantity' => 1000000, 'unit_price' => '999999999999.99']]]))->assertSessionHasErrors('items.0.unit_price');
+        $this->post(route('admin.simple-orders.store'), $this->payload(['items' => [['catalog_key' => 'manual:'.ManualStockItem::first()->id, 'title' => 'ضخم', 'quantity' => 1000000, 'unit_price' => '999999999999.99']]]))->assertSessionHasErrors('items.0.unit_price');
         $this->post(route('admin.simple-orders.store'), $this->payload(['items' => [['title' => 'صنف', 'quantity' => 0, 'unit_price' => '-1']]]))->assertSessionHasErrors(['items.0.quantity', 'items.0.unit_price']);
         $this->assertDatabaseCount('simple_orders', 0);
         $this->assertDatabaseCount('simple_order_items', 0);
@@ -78,14 +81,16 @@ class SimpleOrdersTest extends TestCase
         $design = Design::create(['title' => 'تصميم للتجربة', 'is_active' => true]);
         $product = Product::create(['name' => 'صنف رئيسي', 'unit' => 'قطعة', 'sale_price_cents' => 1000, 'is_active' => true]);
         $tables = ['products', 'designs', 'customer_orders', 'customer_order_items', 'accounts', 'ledger_transactions', 'simple_account_books', 'simple_account_entries', 'stock_movements', 'manual_stock_items', 'manual_stock_movements', 'independent_custody_holders', 'independent_custody_entries'];
+        $this->payload();
         $before = collect($tables)->mapWithKeys(fn ($table) => [$table => DB::table($table)->orderBy('id')->get()->toJson()]);
-        $data = $this->payload(['items' => [['catalog_key' => 'design:'.$design->id, 'title' => $design->title, 'quantity' => 10, 'unit_price' => '5'], ['catalog_key' => 'product:'.$product->id, 'title' => $product->name, 'quantity' => 2, 'unit_price' => '10']]]);
+        $data = $this->payload();
         $this->post(route('admin.simple-orders.store'), $data)->assertSessionHasNoErrors();
         foreach ($before as $table => $value) {
             $this->assertSame($value, DB::table($table)->orderBy('id')->get()->toJson(), $table);
         }
         $design->update(['title' => 'اسم مختلف']);
-        $this->assertSame('تصميم للتجربة', SimpleOrder::firstOrFail()->items()->first()->title);
+        $this->assertSame('كروت', SimpleOrder::firstOrFail()->items()->first()->title);
+        $this->post(route('admin.simple-orders.store'), $this->payload(['items' => [['catalog_key' => 'product:'.$product->id, 'title' => 'غير متاح', 'quantity' => 1, 'unit_price' => '10']]]))->assertSessionHasErrors('items.0.catalog_key');
         $this->get(route('admin.simple-orders.edit', SimpleOrder::firstOrFail()))->assertOk();
     }
 

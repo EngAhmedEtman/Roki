@@ -24,4 +24,9 @@ class SimpleOrder extends Model
     {
         return 'SO-'.str_pad((string) $this->id, 6, '0', STR_PAD_LEFT);
     }
+
+    public function attachments()
+    {
+        return $this->hasMany(SimpleOrderAttachment::class)->orderBy('created_at')->orderBy('id');
+    }
 }

@@ -2,43 +2,48 @@
 
 namespace App\Services\Orders;
 
-use App\Models\Design;
 use App\Models\ManualStockItem;
-use App\Models\Product;
 use App\Models\SimpleOrder;
 use App\Services\ActivityLogger;
+use App\Services\IndependentMediaService;
 use App\Support\Money;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 class SimpleOrderService
 {
     public const MAX_CENTS = 99999999999999;
 
-    /** These are read-only choices; each saved line keeps its own name and price. */
     public function catalog(): array
     {
-        $catalog = [];
-        foreach (Design::where('is_active', true)->ordered()->get(['id', 'title']) as $design) {
-            $catalog['design:'.$design->id] = ['title' => $design->title, 'price' => '', 'group' => 'التصميمات'];
-        }
-        foreach (ManualStockItem::orderBy('name')->get(['id', 'name']) as $item) {
-            $catalog['manual:'.$item->id] = ['title' => $item->name, 'price' => '', 'group' => 'أصناف الستوك اليدوي'];
-        }
-        foreach (Product::where('is_active', true)->orderBy('name')->get(['id', 'name', 'sale_price_cents']) as $product) {
-            $catalog['product:'.$product->id] = ['title' => $product->name, 'price' => Money::number($product->sale_price_cents ?? 0), 'group' => 'المنتجات'];
+        return ManualStockItem::orderBy('name')->get()->mapWithKeys(fn ($item) => ['manual:'.$item->id => $this->catalogItem($item)])->all();
+    }
+
+    public function catalogItem(ManualStockItem $item): array
+    {
+        return ['title' => $item->name, 'unit' => $item->unit, 'price' => '', 'image_url' => $item->image_path ? route('admin.simple-orders.catalog-image', ['item' => $item, 'v' => $item->image_sha256]) : null];
+    }
+
+    private function requestHash(array $data): string
+    {
+        $values = collect($data)->except(['idempotency_key', 'version', 'pdfs'])->all();
+        if (! empty($data['pdfs'])) {
+            $values['pdfs'] = array_map(fn ($file) => [app(IndependentMediaService::class)->filename($file), $file->getSize(), hash_file('sha256', $file->getRealPath())], $data['pdfs']);
         }
 
-        return $catalog;
+        return hash('sha256', json_encode($values, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
     }
 
     public function save(array $data, ?SimpleOrder $order = null): SimpleOrder
     {
+        $written = [];
+        $hash = $this->requestHash($data);
         try {
-            return DB::transaction(function () use ($data, $order) {
-                $hashData = collect($data)->except(['idempotency_key', 'version'])->all();
-                $hash = hash('sha256', json_encode($hashData, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+            return DB::transaction(function () use ($data, $order, $hash, &$written) {
+                Storage::disk('local')->delete($written);
+                $written = [];
                 if (! $order) {
                     $existing = SimpleOrder::where('creation_key', $data['idempotency_key'])->first();
                     if ($existing) {
@@ -54,15 +59,21 @@ class SimpleOrderService
                         throw ValidationException::withMessages(['version' => 'الأوردر اتعدل في صفحة أخرى. افتح آخر نسخة قبل الحفظ.']);
                     }
                 }
-                $catalog = $this->catalog();
-                $savedKeys = $order?->items()->pluck('catalog_key')->filter()->all() ?? [];
+                $catalog = ManualStockItem::get()->keyBy(fn ($item) => 'manual:'.$item->id);
+                $savedItems = $order?->items()->get()->keyBy('id') ?? collect();
+                $remove = $data['remove_attachments'] ?? [];
+                if (count($remove) !== ($order?->attachments()->whereIn('id', $remove)->count() ?? 0)) {
+                    throw ValidationException::withMessages(['remove_attachments' => 'الملف المطلوب حذفه لا ينتمي لهذا الطلب.']);
+                }
                 $items = [];
                 $subtotal = 0;
                 foreach (array_values($data['items']) as $index => $item) {
                     $key = $item['catalog_key'] ?? 'custom';
-                    if ($key !== 'custom' && ! isset($catalog[$key]) && ! in_array($key, $savedKeys, true)) {
-                        throw ValidationException::withMessages(['items.'.$index.'.catalog_key' => 'الصنف لم يعد متاحًا. اختار صنفًا آخر أو اكتب اسمًا يدويًا.']);
+                    $previous = isset($item['id']) ? $savedItems->get($item['id']) : null;
+                    if ((! empty($item['id']) && ! $previous) || (! isset($catalog[$key]) && (! $previous || $previous->catalog_key !== $key))) {
+                        throw ValidationException::withMessages(['items.'.$index.'.catalog_key' => 'اختار صنفًا من الستوك اليدوي.']);
                     }
+                    $image = $previous && $previous->catalog_key === $key && $previous->image_path ? $previous->image_path : ($catalog[$key]->image_path ?? null);
                     $price = Money::parse($item['unit_price']);
                     $quantity = (int) $item['quantity'];
                     if ($quantity < 1 || ($price > 0 && $quantity > intdiv(self::MAX_CENTS, $price))) {
@@ -73,7 +84,7 @@ class SimpleOrderService
                         throw ValidationException::withMessages(['items' => 'إجمالي الأوردر أكبر من الحد المسموح.']);
                     }
                     $subtotal += $total;
-                    $items[] = ['catalog_key' => $key, 'title' => $item['title'], 'quantity' => $quantity, 'unit_price_cents' => $price, 'total_cents' => $total, 'position' => $index];
+                    $items[] = ['catalog_key' => $key, 'title' => $item['title'], 'quantity' => $quantity, 'unit_price_cents' => $price, 'total_cents' => $total, 'position' => $index, 'image_path' => $image];
                 }
                 $shipping = Money::parse($data['shipping']);
                 $discount = Money::parse($data['discount']);
@@ -87,7 +98,7 @@ class SimpleOrderService
                 }
                 $new = $order === null;
                 $order ??= new SimpleOrder;
-                $order->fill(collect($data)->only(['customer_name', 'phone', 'alternate_phone', 'address', 'delivery_date', 'status', 'notes'])->all());
+                $order->fill(collect($data)->only(['customer_name', 'phone', 'alternate_phone', 'address', 'delivery_date', 'status', 'notes', 'aramex_code'])->all());
                 $order->fill(['subtotal_cents' => $subtotal, 'shipping_cents' => $shipping, 'discount_cents' => $discount, 'extra_cents' => $extra, 'total_cents' => $total]);
                 if ($new) {
                     $order->fill(['creation_key' => $data['idempotency_key'], 'request_hash' => $hash, 'created_by' => auth()->id()]);
@@ -97,13 +108,24 @@ class SimpleOrderService
                 $order->save();
                 $order->items()->delete();
                 $order->items()->createMany($items);
+                $order->attachments()->whereIn('id', $remove)->delete();
+                foreach ($data['pdfs'] ?? [] as $file) {
+                    $media = app(IndependentMediaService::class);
+                    $path = $media->store($file, 'simple-orders/'.$order->id);
+                    $written[] = $path;
+                    $order->attachments()->create(['path' => $path, 'file_name' => $media->filename($file), 'sha256' => hash_file('sha256', $file->getRealPath()), 'size' => $file->getSize()]);
+                }
                 ActivityLogger::log('simple_order.saved', $order);
 
                 return $order;
             }, 5);
-        } catch (UniqueConstraintViolationException $exception) {
+        } catch (\Throwable $exception) {
+            Storage::disk('local')->delete($written);
+            if (! $exception instanceof UniqueConstraintViolationException) {
+                throw $exception;
+            }
             $existing = SimpleOrder::where('creation_key', $data['idempotency_key'])->first();
-            if ($existing && $existing->request_hash === hash('sha256', json_encode(collect($data)->except(['idempotency_key', 'version'])->all(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE))) {
+            if ($existing && $existing->request_hash === $hash) {
                 return $existing;
             }
             throw ValidationException::withMessages(['items' => 'تعذر حفظ الطلب المكرر. حدّث الصفحة.']);

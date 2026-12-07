@@ -5,26 +5,36 @@ namespace App\Services\Inventory;
 use App\Models\ManualStockItem;
 use App\Models\ManualStockMovement;
 use App\Services\ActivityLogger;
+use App\Services\IndependentMediaService;
 use App\Support\StockQuantity;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 class ManualStockService
 {
     public function create(array $data): ManualStockItem
     {
+        $written = [];
         try {
-            return DB::transaction(function () use ($data) {
+            return DB::transaction(function () use ($data, &$written) {
+                Storage::disk('local')->delete($written);
+                $written = [];
                 $opening = StockQuantity::parse($data['opening_quantity']);
                 $item = ManualStockItem::firstOrCreate(['creation_key' => $data['idempotency_key']], ['name' => $data['name'], 'unit' => $data['unit']]);
                 if (! $item->wasRecentlyCreated) {
                     $previousOpening = (int) ($item->movements()->where('type', 'opening')->value('after_milli') ?? 0);
-                    if ($item->name !== $data['name'] || $item->unit !== $data['unit'] || $previousOpening !== $opening) {
+                    if ($item->name !== $data['name'] || $item->unit !== $data['unit'] || $previousOpening !== $opening || $item->image_sha256 !== (isset($data['image']) ? hash_file('sha256', $data['image']->getRealPath()) : null)) {
                         throw ValidationException::withMessages(['name' => 'طلب الإضافة محفوظ ببيانات مختلفة. حدّث الصفحة.']);
                     }
 
                     return $item;
+                }
+                if (isset($data['image'])) {
+                    $path = app(IndependentMediaService::class)->store($data['image'], 'manual-stock-images');
+                    $written[] = $path;
+                    $item->update(['image_path' => $path, 'image_sha256' => hash_file('sha256', $data['image']->getRealPath())]);
                 }
                 if ($opening > 0) {
                     $item->update(['quantity_milli' => $opening]);
@@ -34,8 +44,37 @@ class ManualStockService
 
                 return $item;
             }, 5);
-        } catch (UniqueConstraintViolationException $exception) {
+        } catch (\Throwable $exception) {
+            Storage::disk('local')->delete($written);
+            if (! $exception instanceof UniqueConstraintViolationException) {
+                throw $exception;
+            }
             throw ValidationException::withMessages(['name' => 'في منتج بنفس الاسم في الستوك اليدوي بالفعل.']);
+        }
+    }
+
+    public function update(ManualStockItem $item, array $data): void
+    {
+        $written = [];
+        try {
+            DB::transaction(function () use ($item, $data, &$written) {
+                ManualStockItem::whereKey($item->id)->increment('revision');
+                $current = $item->fresh();
+                if ($current->unit !== $data['unit'] && $current->movements()->exists()) {
+                    throw ValidationException::withMessages(['unit' => 'المنتج له حركات؛ لا يمكن تغيير وحدة القياس حتى تظل الكميات السابقة واضحة.']);
+                }
+                $values = collect($data)->only(['name', 'unit'])->all();
+                if (isset($data['image'])) {
+                    $values['image_path'] = app(IndependentMediaService::class)->store($data['image'], 'manual-stock-images');
+                    $written[] = $values['image_path'];
+                    $values['image_sha256'] = hash_file('sha256', $data['image']->getRealPath());
+                }
+                $current->update($values);
+                ActivityLogger::log('manual_stock.updated', $current);
+            });
+        } catch (\Throwable $exception) {
+            Storage::disk('local')->delete($written);
+            throw $exception;
         }
     }
 

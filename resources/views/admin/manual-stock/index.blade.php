@@ -32,7 +32,7 @@
             <x-ui.table><thead><tr><th>المنتج</th><th class="num">الموجود حاليًا</th><th>الحالة</th><th>تحديث الكمية</th><th></th></tr></thead><tbody>
                 @foreach($items as $item)
                 <tr data-stock-item="{{ $item->id }}">
-                    <td data-label="المنتج"><strong>{{ $item->name }}</strong><small class="cell-sub">{{ $item->unit }}</small></td>
+                    <td data-label="المنتج">@if($item->image_path)<a href="{{ route('admin.manual-stock.items.image', ['item' => $item, 'v' => $item->image_sha256]) }}" target="_blank" rel="noopener"><img class="manual-stock-thumb" src="{{ route('admin.manual-stock.items.image', ['item' => $item, 'v' => $item->image_sha256]) }}" alt="{{ $item->name }}" loading="lazy"></a>@endif<strong>{{ $item->name }}</strong><small class="cell-sub">{{ $item->unit }}</small></td>
                     <td data-label="الموجود حاليًا" class="num"><bdi class="manual-quantity">{{ StockQuantity::number($item->quantity_milli) }}</bdi> <small>{{ $item->unit }}</small></td>
                     <td data-label="الحالة"><span class="badge tone-{{ $item->quantity_milli ? 'success' : 'warning' }}">{{ $item->quantity_milli ? 'متوفر' : 'خلص' }}</span></td>
                     <td data-label="تحديث الكمية"><div class="manual-stock-actions">
@@ -63,10 +63,11 @@
 </div>
 @endsection
 @push('modals')
-<x-ui.modal id="manual-item-modal" title="منتج جديد في الستوك اليدوي" description="اكتب اسم المنتج ووحدته، والكمية الموجودة عند البداية." :action="route('admin.manual-stock.items.store')" submit="حفظ المنتج" icon="package-plus" class="simple-accounts manual-stock">
+<x-ui.modal id="manual-item-modal" title="منتج جديد في الستوك اليدوي" description="اكتب اسم المنتج ووحدته، والكمية الموجودة عند البداية." :action="route('admin.manual-stock.items.store')" :files="true" submit="حفظ المنتج" icon="package-plus" class="simple-accounts manual-stock">
     <input type="hidden" name="idempotency_key" value="{{ old('_modal') === 'manual-item-modal' ? old('idempotency_key', (string) Str::uuid()) : (string) Str::uuid() }}"><input type="hidden" name="editing" value="{{ old('editing', '0') }}">
     <div class="form-grid"><x-ui.input name="name" label="اسم المنتج" required maxlength="160" placeholder="مثال: شوكولاتة خام" :span="true" autofocus /><x-ui.input name="unit" label="وحدة القياس" value="قطعة" required maxlength="30" placeholder="قطعة، كجم، رول…" />
         <div data-depends="editing" data-depends-value="0"><x-ui.input name="opening_quantity" label="الكمية الموجودة حاليًا" value="0" required inputmode="decimal" dir="ltr" data-quantity hint="تقدر تستخدم لحد 3 منازل عشرية." /></div>
+        <div class="field span-full"><label class="field__label" for="manual-image">صورة المنتج (اختياري)</label><input type="file" name="image" id="manual-image" accept="image/jpeg,image/png,image/webp"><small class="field__hint">JPG أو PNG أو WebP · حتى 8 ميجا. اتركه فارغًا للاحتفاظ بالصورة الحالية.</small></div>
     </div>
 </x-ui.modal>
 @if($choices->isNotEmpty())

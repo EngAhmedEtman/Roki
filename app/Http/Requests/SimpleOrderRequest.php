@@ -53,9 +53,19 @@ class SimpleOrderRequest extends FormRequest
             'phone' => ['required', 'string', 'regex:/^\+?\d{7,20}$/D'], 'alternate_phone' => ['nullable', 'string', 'regex:/^\+?\d{7,20}$/D'],
             'address' => ['nullable', 'string', 'max:3000'], 'delivery_date' => ['nullable', 'date_format:Y-m-d'],
             'notes' => ['nullable', 'string', 'max:5000'], 'status' => ['required', Rule::in(array_keys(SimpleOrder::STATUSES))],
+            'aramex_code' => ['nullable', 'string', 'max:100'],
+            'pdfs' => ['nullable', 'array', 'max:10'],
+            'pdfs.*' => ['bail', 'required', 'file', 'mimes:pdf', 'extensions:pdf', 'max:20480', function ($attribute, $file, $fail) {
+                if (file_get_contents($file->getRealPath(), false, null, 0, 5) !== '%PDF-') {
+                    $fail('الملف لازم يكون PDF صالح.');
+                }
+            }],
+            'remove_attachments' => ['nullable', 'array', 'max:100'],
+            'remove_attachments.*' => ['required', 'uuid', 'distinct'],
             'shipping' => $money, 'discount' => $money, 'extra' => $money,
             'idempotency_key' => ['required', 'uuid'], 'version' => [$this->route('simpleOrder') ? 'required' : 'nullable', 'integer', 'min:1'],
             'items' => ['required', 'array', 'min:1', 'max:30'], 'items.*' => ['required', 'array'],
+            'items.*.id' => ['nullable', 'integer', 'min:1', 'distinct'],
             'items.*.catalog_key' => ['nullable', 'string', 'regex:/^(?:(?:design|product|manual):\d+|custom)$/D'],
             'items.*.title' => ['required', 'string', 'max:255'], 'items.*.quantity' => ['required', 'integer', 'min:1', 'max:1000000'],
             'items.*.unit_price' => $money,

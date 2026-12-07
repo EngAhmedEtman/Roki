@@ -13,10 +13,10 @@ class SimpleOrderController extends Controller
     public function index(Request $request)
     {
         $filters = $request->validate(['q' => ['nullable', 'string', 'max:100'], 'status' => ['nullable', Rule::in(array_keys(SimpleOrder::STATUSES))]]);
-        $query = SimpleOrder::withCount('items')->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status));
+        $query = SimpleOrder::with(['items', 'attachments'])->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status));
         if ($text = $filters['q'] ?? null) {
             $id = preg_match('/^(?:SO-)?0*(\d+)$/i', $text, $match) ? (int) $match[1] : null;
-            $query->where(fn ($q) => $q->where('customer_name', 'like', '%'.$text.'%')->orWhere('phone', 'like', '%'.$text.'%')->when($id, fn ($q) => $q->orWhere('id', $id)));
+            $query->where(fn ($q) => $q->where('customer_name', 'like', '%'.$text.'%')->orWhere('phone', 'like', '%'.$text.'%')->orWhere('aramex_code', 'like', '%'.$text.'%')->when($id, fn ($q) => $q->orWhere('id', $id)));
         }
 
         return view('admin.simple-orders.index', ['rows' => $query->latest('id')->paginate(20)->withQueryString(), 'filters' => $filters]);
@@ -29,7 +29,7 @@ class SimpleOrderController extends Controller
 
     public function edit(SimpleOrder $simpleOrder, SimpleOrderService $service)
     {
-        return view('admin.simple-orders.form', ['order' => $simpleOrder->load('items'), 'catalog' => $service->catalog()]);
+        return view('admin.simple-orders.form', ['order' => $simpleOrder->load(['items', 'attachments']), 'catalog' => $service->catalog()]);
     }
 
     public function store(SimpleOrderRequest $request, SimpleOrderService $service)
@@ -48,6 +48,6 @@ class SimpleOrderController extends Controller
 
     public function show(SimpleOrder $simpleOrder)
     {
-        return view('admin.simple-orders.show', ['order' => $simpleOrder->load('items')]);
+        return view('admin.simple-orders.show', ['order' => $simpleOrder->load(['items', 'attachments'])]);
     }
 }
