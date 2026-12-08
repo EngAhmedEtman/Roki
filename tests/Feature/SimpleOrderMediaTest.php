@@ -50,7 +50,9 @@ class SimpleOrderMediaTest extends TestCase
         $order = SimpleOrder::firstOrFail();
         $this->assertNull($order->aramex_code);
         $line = $order->items()->first();
-        $this->assertSame($item->image_path, $line->image_path);
+        $this->assertNull($line->image_path);
+        // Historical order photos remain intact when editing earlier records.
+        $line->update(['image_path' => $item->image_path]);
         $this->assertSame(5000, $item->fresh()->quantity_milli);
         $this->assertDatabaseCount('ledger_transactions', 0);
         $this->assertDatabaseCount('customer_orders', 0);

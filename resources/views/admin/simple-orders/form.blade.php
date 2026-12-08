@@ -7,10 +7,10 @@
     $items = is_array($items) ? array_values(array_filter($items, 'is_array')) : [];
     foreach ($items as &$row) {
         $saved = $order->exists ? $order->items->firstWhere('id', $row['id'] ?? null) : null;
-        $row['image_url'] = $saved?->image_path && $saved->catalog_key === ($row['catalog_key'] ?? null) ? route('admin.simple-orders.items.image', [$order, $saved]) : ($catalog[$row['catalog_key'] ?? '']['image_url'] ?? null);
+        $row['image_url'] = $saved?->image_path && $saved->catalog_key === ($row['catalog_key'] ?? null) ? route('admin.simple-orders.items.image', [$order, $saved]) : null;
     }
     unset($row);
-    $deliveryOpen = collect(['alternate_phone', 'delivery_date', 'aramex_code'])->contains(fn ($key) => filled(old($key, $order->{$key})) || $errors->has($key)) || old('status', $order->status ?? 'new') !== 'new';
+    $deliveryOpen = filled(old('delivery_date', $order->delivery_date)) || $errors->has('delivery_date');
     $filesOpen = filled(old('notes', $order->notes)) || ($order->exists && $order->attachments->isNotEmpty()) || $errors->has('pdfs') || collect($errors->keys())->contains(fn ($key) => str_starts_with($key, 'pdfs.'));
 
 @endphp
@@ -25,19 +25,16 @@
         <div class="simple-order-layout">
             <div class="simple-order-fields">
                 <x-ui.panel title="العميل والتوصيل" icon="user-round">
-                    <div class="form-grid">
+                    <div class="form-grid simple-customer-fields">
                         <x-ui.input name="customer_name" label="اسم العميل" :value="$order->customer_name" maxlength="200" required autofocus />
-                        <x-ui.input name="phone" label="الهاتف" :value="$order->phone" maxlength="25" inputmode="tel" dir="ltr" required />
+                        <x-ui.input name="phone" label="رقم الهاتف" :value="$order->phone" maxlength="25" inputmode="tel" dir="ltr" required />
+                        <x-ui.input name="alternate_phone" label="رقم آخر" :value="$order->alternate_phone" maxlength="25" inputmode="tel" dir="ltr" />
+                        <x-ui.input name="aramex_code" label="كود أراميكس (اختياري)" :value="$order->aramex_code" maxlength="100" dir="ltr" />
                         <x-ui.input name="address" label="العنوان" :value="$order->address" maxlength="3000" :span="true" placeholder="العنوان بالتفصيل (اختياري)" />
                     </div>
                     <details class="simple-order-options" @if($deliveryOpen) open @endif>
-                        <summary>تفاصيل توصيل إضافية <span>أراميكس، الموعد، هاتف آخر والحالة</span></summary>
-                        <div class="form-grid">
-                            <x-ui.input name="aramex_code" label="كود أراميكس" :value="$order->aramex_code" maxlength="100" dir="ltr" />
-                            <x-ui.input name="delivery_date" label="موعد التسليم" type="date" :value="$order->delivery_date?->format('Y-m-d')" />
-                            <x-ui.input name="alternate_phone" label="هاتف آخر" :value="$order->alternate_phone" maxlength="25" inputmode="tel" dir="ltr" />
-                            <x-ui.select name="status" label="الحالة" :options="\App\Models\SimpleOrder::STATUSES" :value="$order->status ?? 'new'" required />
-                        </div>
+                        <summary>موعد التسليم <span>{{ old('delivery_date', $order->delivery_date?->format('Y-m-d')) ?: 'اختياري' }}</span></summary>
+                        <div class="simple-delivery-field"><x-ui.input name="delivery_date" label="تاريخ التسليم" type="date" :value="$order->delivery_date?->format('Y-m-d')" /></div>
                     </details>
                 </x-ui.panel>
                 <x-ui.panel title="أصناف الطلب" icon="package" :flush="true">

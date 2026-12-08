@@ -83,7 +83,10 @@ class SimpleOrderService
                     if (! empty($item['remove_image']) && isset($item['image'])) {
                         throw ValidationException::withMessages(['items.'.$index.'.image' => 'اختار إرفاق صورة جديدة أو حذف الصورة الحالية.']);
                     }
-                    $image = $previous && $previous->catalog_key === $key ? $previous->image_path : ($catalog[$key]->image_path ?? null);
+                    if ($key !== 'custom' && isset($item['image'])) {
+                        throw ValidationException::withMessages(['items.'.$index.'.image' => 'إرفاق صورة التصميم متاح للكارت والاستيكر فقط.']);
+                    }
+                    $image = $previous && $previous->catalog_key === $key ? $previous->image_path : null;
                     if (! empty($item['remove_image'])) {
                         $image = null;
                     }

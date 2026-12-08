@@ -78,7 +78,13 @@ test('ready-made card and sticker entries use one compact dialog and preserve cu
     await page.locator('[name=customer_name]').fill('عميل الاختيارات الجاهزة');
     await page.locator('[name=phone]').fill('٠١٠١٢٣٤٥٦٧٨');
     await page.locator('[name=address]').fill('القاهرة، عنوان للتجربة');
-    await expect(page.locator('[name=aramex_code]')).not.toBeVisible();
+    await expect(page.locator('[name=aramex_code]')).toBeVisible();
+    await expect(page.locator('[name=alternate_phone]')).toBeVisible();
+    await expect(page.locator('[name=status]')).toHaveCount(0);
+    await expect(page.locator('[name=delivery_date]')).not.toBeVisible();
+    await page.locator('summary').filter({ hasText: 'موعد التسليم' }).click();
+    await page.locator('[name=delivery_date]').fill('2026-12-20');
+    await page.locator('[name=alternate_phone]').fill('01112345678');
     await addPreset(page, 'card', '٢', '١٠٫١٠');
     await addPreset(page, 'sticker', '3', '20.05');
     const rows = page.locator('[data-simple-order-item]');
@@ -112,7 +118,7 @@ test('ready-made card and sticker entries use one compact dialog and preserve cu
     await expect(page.locator('.simple-detail-image')).toHaveCount(2);
     await page.getByRole('link', { name: 'تعديل الأوردر', exact: true }).click();
     await expect(page.locator('.simple-file-row')).toHaveCount(2);
-    await page.locator('summary').filter({ hasText: 'تفاصيل توصيل إضافية' }).click();
+    await expect(page.locator('[name=delivery_date]')).toHaveValue('2026-12-20');
     await page.locator('[name=aramex_code]').fill('ARMX-PRESETS');
     await page.locator('[name=extra]').fill('2.25');
     await rows.first().locator('[data-edit-line]').first().click();
@@ -146,7 +152,6 @@ test('manual stock selection and inline creation share the item dialog without l
     await picker.locator('[data-catalog-add]').click();
     const create = picker.locator('#simple-catalog-create');
     await create.locator('[name=name]').fill('علبة من الستوك');
-    await create.locator('[name=image]').setInputFiles('storage/framework/testing/product-design.png');
     await create.getByRole('button', { name: 'حفظ الصنف', exact: true }).click();
     await expect(create).not.toBeVisible();
     await expect(page.locator('#simple-line-quantity')).toHaveValue('3');
@@ -161,16 +166,15 @@ test('manual stock selection and inline creation share the item dialog without l
     await page.locator('#simple-catalog-search').fill('علبة');
     await expect(picker.locator('[data-catalog-key]')).toHaveCount(1);
     await picker.locator('[data-catalog-key]').first().click();
-    await picker.locator('[data-editor-remove-image]').click();
+    await expect(page.locator('#simple-line-image')).not.toBeVisible();
     await expect(picker.locator('[data-editor-image]')).not.toBeVisible();
-    await page.locator('#simple-line-image').setInputFiles('storage/framework/testing/product-design.png');
     await picker.locator('[data-line-apply]').click();
     await page.locator('#simple-order-save').click();
     await page.waitForURL(/\/admin\/simple-orders\/\d+$/);
-    await expect(page.locator('.simple-detail-image')).toHaveCount(1);
+    await expect(page.locator('.simple-detail-image')).toHaveCount(0);
     await page.goto('/admin/manual-stock?q=' + encodeURIComponent('علبة من الستوك'));
     await expect(page.locator('[data-stock-item]')).toHaveCount(1);
-    await expect(page.locator('[data-stock-item] img')).toBeVisible();
+    await expect(page.locator('[data-stock-item] img')).toHaveCount(0);
     expect(errors).toEqual([]);
 });
 

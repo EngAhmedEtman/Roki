@@ -16,7 +16,7 @@ class SimpleOrderRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
-        $values = [];
+        $values = ['status' => $this->route('simpleOrder')?->status ?? 'new'];
         foreach (['shipping', 'discount', 'extra'] as $key) {
             $value = $this->input($key);
             $values[$key] = $value === null || $value === '' ? '0' : (is_string($value) ? Money::normalize($value) : $value);

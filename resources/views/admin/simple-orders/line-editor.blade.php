@@ -36,7 +36,7 @@
     <form id="simple-catalog-create" action="{{ route('admin.simple-orders.catalog.store') }}" method="post" enctype="multipart/form-data" data-no-lock hidden>
         @csrf<input type="hidden" name="idempotency_key" value="{{ Str::uuid() }}">
         <p class="simple-stock-form-title">صنف جديد في الستوك اليدوي</p>
-        <div class="form-grid"><x-ui.input name="name" label="اسم الصنف" maxlength="160" required /><x-ui.input name="unit" label="الوحدة" value="قطعة" maxlength="30" required /><div class="field span-full"><label class="field__label" for="catalog-image">صورة الصنف (اختياري)</label><input id="catalog-image" type="file" name="image" accept="image/jpeg,image/png,image/webp"></div></div>
+        <div class="form-grid"><x-ui.input name="name" label="اسم الصنف" maxlength="160" required /><x-ui.input name="unit" label="الوحدة" value="قطعة" maxlength="30" required /></div>
         <p class="simple-preview-error" data-catalog-error role="alert" hidden></p>
         <div class="simple-line-editor-actions"><button type="submit" class="btn btn-primary">حفظ الصنف</button><button type="button" class="btn btn-ghost" data-catalog-cancel>رجوع</button></div>
     </form>

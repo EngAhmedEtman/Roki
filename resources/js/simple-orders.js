@@ -105,6 +105,9 @@ if (root && form) {
     function paintEditor() {
         if (editorPreview) URL.revokeObjectURL(editorPreview);
         editorPreview = state.upload ? URL.createObjectURL(state.upload) : null;
+        const ready = state.key !== 'custom' && state.kind !== 'card' && state.kind !== 'sticker';
+        picker.querySelector('.simple-editor-image').hidden = ready;
+        picker.querySelector('.simple-line-entry').classList.toggle('simple-line-entry--plain', ready);
         const source = state.remove ? '' : (editorPreview || state.base);
         const image = picker.querySelector('[data-editor-image]');
         if (source) image.src = source; else image.removeAttribute('src');
@@ -124,12 +127,14 @@ if (root && form) {
     function chooseKind(kind) {
         const key = kind === 'stock' ? '' : 'custom';
         if (state.key !== key) { state.base = ''; state.remove = false; }
+        if (kind === 'stock') { state.upload = null; photo.value = ''; photo.setCustomValidity(''); }
         state.kind = kind; state.key = key; state.title = presets[kind] || '';
         error.hidden = true; paintEditor();
         if (kind === 'stock') { renderCatalog(); search.focus(); } else qty.focus();
     }
     function selectStock(key) {
-        if (state.key !== key) { state.base = catalog[key].image_url || ''; state.remove = false; }
+        if (state.key !== key) { state.base = ''; state.remove = false; }
+        state.upload = null; photo.value = ''; photo.setCustomValidity('');
         state.kind = 'stock'; state.key = key; state.title = catalog[key].title;
         paintEditor(); qty.focus();
     }

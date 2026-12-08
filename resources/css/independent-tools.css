@@ -202,3 +202,10 @@
     .simple-line-add-bar { gap: 6px; }
     .simple-line-add-bar .btn { padding-inline: 5px; }
 }
+
+.simple-order-editor .simple-customer-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.simple-delivery-field { max-width: 240px; margin-top: 10px; }
+.simple-line-editor .simple-line-entry--plain { display: block; }
+.simple-line-entry--plain .simple-line-numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.simple-line-entry--plain .simple-line-preview { grid-column: 1 / -1; border-top: 1px solid var(--line); padding-top: 10px; }
+@media (max-width: 1150px) { .simple-order-editor .simple-customer-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

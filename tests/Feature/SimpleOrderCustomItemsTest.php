@@ -98,20 +98,21 @@ class SimpleOrderCustomItemsTest extends TestCase
         $this->assertDatabaseCount('manual_stock_items', 0);
     }
 
-    public function test_stock_image_can_be_overridden_or_cleared_for_one_order_without_changing_catalog(): void
+    public function test_ready_items_do_not_copy_catalog_photos_or_accept_design_uploads(): void
     {
         $source = UploadedFile::fake()->image('stock.png');
         $path = app(IndependentMediaService::class)->store($source, 'manual-stock-images');
         $item = ManualStockItem::create(['name' => 'علبة', 'unit' => 'قطعة', 'quantity_milli' => 3000, 'image_path' => $path, 'creation_key' => (string) Str::uuid()]);
-        $data = $this->payload(['items' => [['catalog_key' => 'manual:'.$item->id, 'title' => $item->name, 'quantity' => 1, 'unit_price' => '5', 'image' => UploadedFile::fake()->image('customer.png')]]]);
+        $data = $this->payload(['items' => [['catalog_key' => 'manual:'.$item->id, 'title' => $item->name, 'quantity' => 1, 'unit_price' => '5']]]);
         $this->post(route('admin.simple-orders.store'), $data)->assertSessionHasNoErrors();
         $order = SimpleOrder::firstOrFail();
-        $this->assertNotSame($path, $order->items()->first()->image_path);
-        $edit = $this->edit($order);
-        $edit['items'][0]['remove_image'] = 1;
-        $this->post(route('admin.simple-orders.update', $order), $edit)->assertSessionHasNoErrors();
+        $this->assertNull($order->items()->first()->image_path);
         $this->post(route('admin.simple-orders.update', $order), $this->edit($order))->assertSessionHasNoErrors();
         $this->assertNull($order->items()->first()->image_path);
+        $upload = $this->payload(['items' => [['catalog_key' => 'manual:'.$item->id, 'title' => $item->name, 'quantity' => 1, 'unit_price' => '5', 'image' => UploadedFile::fake()->image('customer.png')]]]);
+        $this->post(route('admin.simple-orders.store'), $upload)->assertSessionHasErrors('items.0.image');
+        $this->assertDatabaseCount('simple_orders', 1);
+        $this->assertSame([$path], Storage::disk('local')->allFiles());
         $this->assertSame($path, $item->fresh()->image_path);
         $this->assertSame(3000, $item->fresh()->quantity_milli);
     }

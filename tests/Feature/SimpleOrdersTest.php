@@ -9,6 +9,7 @@ use App\Models\Role;
 use App\Models\SimpleOrder;
 use App\Models\User;
 use App\Services\Inventory\ManualStockService;
+use App\Support\Money;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -106,7 +107,7 @@ class SimpleOrdersTest extends TestCase
         $this->get('/admin/treasury')->assertForbidden();
     }
 
-    public function test_order_creation_completion_cancellation_and_replays_never_move_stock(): void
+    public function test_order_saves_and_attempted_status_changes_never_move_stock(): void
     {
         $item = app(ManualStockService::class)->create(['name' => 'صنف بكمية يدوية', 'unit' => 'قطعة', 'opening_quantity' => '5', 'idempotency_key' => (string) Str::uuid()]);
         $data = $this->payload(['items' => [['catalog_key' => 'manual:'.$item->id, 'title' => $item->name, 'quantity' => 100, 'unit_price' => '2']]]);
@@ -120,7 +121,7 @@ class SimpleOrdersTest extends TestCase
             $edit['items'][0]['id'] = $order->items()->first()->id;
             $edit['items'][0]['quantity'] = 1000 + $index;
             $this->post(route('admin.simple-orders.update', $order), $edit)->assertSessionHasNoErrors();
-            $this->assertSame($status, $order->fresh()->status);
+            $this->assertSame('new', $order->fresh()->status);
         }
         $this->post(route('admin.simple-orders.store'), $data)->assertSessionHasNoErrors();
         foreach ($before as $table => $value) {
@@ -132,5 +133,24 @@ class SimpleOrdersTest extends TestCase
         $this->post(route('admin.manual-stock.move'), ['item_id' => $item->id, 'type' => 'out', 'quantity' => '2', 'idempotency_key' => (string) Str::uuid()])->assertSessionHasNoErrors();
         $this->assertSame(3000, $item->fresh()->quantity_milli);
         $this->assertSame(2, $item->movements()->count());
+    }
+
+    public function test_orders_default_to_new_without_a_status_field_and_keep_existing_records_unchanged(): void
+    {
+        $data = $this->payload();
+        unset($data['status']);
+        $this->post(route('admin.simple-orders.store'), $data)->assertSessionHasNoErrors();
+        $order = SimpleOrder::firstOrFail();
+        $this->assertSame('new', $order->status);
+        $this->get(route('admin.simple-orders.create'))->assertOk()->assertDontSee('name="status"', false)->assertSee('كود أراميكس (اختياري)');
+        $this->get(route('admin.simple-orders.index'))->assertOk()->assertDontSee('name="status"', false);
+        $order->update(['status' => 'done']);
+        $edit = array_replace($data, ['version' => 1, 'aramex_code' => 'OPTIONAL-5000', 'alternate_phone' => '01112345678', 'delivery_date' => '2026-12-20']);
+        $edit['items'] = $order->items()->get()->map(fn ($line) => ['id' => $line->id, 'catalog_key' => $line->catalog_key, 'title' => $line->title, 'quantity' => $line->quantity, 'unit_price' => Money::number($line->unit_price_cents)])->all();
+        $this->post(route('admin.simple-orders.update', $order), $edit)->assertSessionHasNoErrors();
+        $this->assertSame('done', $order->fresh()->status);
+        $this->assertSame('OPTIONAL-5000', $order->fresh()->aramex_code);
+        $this->assertSame('01112345678', $order->fresh()->alternate_phone);
+        $this->assertSame('2026-12-20', $order->fresh()->delivery_date->format('Y-m-d'));
     }
 }
