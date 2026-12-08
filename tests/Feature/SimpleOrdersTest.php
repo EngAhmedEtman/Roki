@@ -143,7 +143,7 @@ class SimpleOrdersTest extends TestCase
         $order = SimpleOrder::firstOrFail();
         $this->assertSame('new', $order->status);
         $this->get(route('admin.simple-orders.create'))->assertOk()->assertDontSee('name="status"', false)->assertSee('كود أراميكس (اختياري)');
-        $this->get(route('admin.simple-orders.index'))->assertOk()->assertDontSee('name="status"', false);
+        $this->get(route('admin.simple-orders.index'))->assertOk()->assertSee('في شركة الشحن')->assertSee('تم التحصيل');
         $order->update(['status' => 'done']);
         $edit = array_replace($data, ['version' => 1, 'aramex_code' => 'OPTIONAL-5000', 'alternate_phone' => '01112345678', 'delivery_date' => '2026-12-20']);
         $edit['items'] = $order->items()->get()->map(fn ($line) => ['id' => $line->id, 'catalog_key' => $line->catalog_key, 'title' => $line->title, 'quantity' => $line->quantity, 'unit_price' => Money::number($line->unit_price_cents)])->all();

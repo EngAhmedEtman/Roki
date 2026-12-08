@@ -17,6 +17,10 @@ class SimpleOrderRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $values = ['status' => $this->route('simpleOrder')?->status ?? 'new'];
+        if ($this->has('deposit')) {
+            $deposit = $this->input('deposit');
+            $values['deposit'] = $deposit === null || $deposit === '' ? '0' : (is_string($deposit) ? Money::normalize($deposit) : $deposit);
+        }
         foreach (['shipping', 'discount', 'extra'] as $key) {
             $value = $this->input($key);
             $values[$key] = $value === null || $value === '' ? '0' : (is_string($value) ? Money::normalize($value) : $value);
@@ -52,7 +56,7 @@ class SimpleOrderRequest extends FormRequest
             'customer_name' => ['required', 'string', 'max:200'],
             'phone' => ['required', 'string', 'regex:/^\+?\d{7,20}$/D'], 'alternate_phone' => ['nullable', 'string', 'regex:/^\+?\d{7,20}$/D'],
             'address' => ['nullable', 'string', 'max:3000'], 'delivery_date' => ['nullable', 'date_format:Y-m-d'],
-            'notes' => ['nullable', 'string', 'max:5000'], 'status' => ['required', Rule::in(array_keys(SimpleOrder::STATUSES))],
+            'notes' => ['nullable', 'string', 'max:5000'], 'status' => ['required', Rule::in(array_keys(SimpleOrder::STATUSES + SimpleOrder::LEGACY_STATUSES))],
             'aramex_code' => ['nullable', 'string', 'max:100'],
             'pdfs' => ['nullable', 'array', 'max:10'],
             'pdfs.*' => ['bail', 'required', 'file', 'mimes:pdf', 'extensions:pdf', 'max:20480', function ($attribute, $file, $fail) {
@@ -63,6 +67,7 @@ class SimpleOrderRequest extends FormRequest
             'remove_attachments' => ['nullable', 'array', 'max:100'],
             'remove_attachments.*' => ['required', 'uuid', 'distinct'],
             'shipping' => $money, 'discount' => $money, 'extra' => $money,
+            'deposit' => ['sometimes', ...$money],
             'idempotency_key' => ['required', 'uuid'], 'version' => [$this->route('simpleOrder') ? 'required' : 'nullable', 'integer', 'min:1'],
             'items' => ['required', 'array', 'min:1', 'max:30'], 'items.*' => ['required', 'array'],
             'items.*.id' => ['nullable', 'integer', 'min:1', 'distinct'],
@@ -76,6 +81,6 @@ class SimpleOrderRequest extends FormRequest
 
     public function attributes(): array
     {
-        return ['customer_name' => 'اسم العميل', 'phone' => 'الهاتف', 'alternate_phone' => 'الهاتف الآخر', 'address' => 'العنوان', 'delivery_date' => 'موعد التسليم', 'shipping' => 'الشحن', 'discount' => 'الخصم', 'extra' => 'الإضافات', 'items.*.title' => 'اسم الصنف', 'items.*.quantity' => 'الكمية', 'items.*.unit_price' => 'سعر الوحدة', 'items.*.image' => 'صورة الصنف الخاصة بالطلب'];
+        return ['customer_name' => 'اسم العميل', 'phone' => 'الهاتف', 'alternate_phone' => 'الهاتف الآخر', 'address' => 'العنوان', 'delivery_date' => 'موعد التسليم', 'shipping' => 'الشحن', 'discount' => 'الخصم', 'extra' => 'الإضافات', 'deposit' => 'العربون', 'items.*.title' => 'اسم الصنف', 'items.*.quantity' => 'الكمية', 'items.*.unit_price' => 'سعر الوحدة', 'items.*.image' => 'صورة الصنف الخاصة بالطلب'];
     }
 }

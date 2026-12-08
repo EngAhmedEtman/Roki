@@ -12,7 +12,7 @@ class SimpleOrderController extends Controller
 {
     public function index(Request $request)
     {
-        $filters = $request->validate(['q' => ['nullable', 'string', 'max:100'], 'status' => ['nullable', Rule::in(array_keys(SimpleOrder::STATUSES))]]);
+        $filters = $request->validate(['q' => ['nullable', 'string', 'max:100'], 'status' => ['nullable', Rule::in(array_keys(SimpleOrder::STATUSES + SimpleOrder::LEGACY_STATUSES))]]);
         $query = SimpleOrder::with(['items', 'attachments'])->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status));
         if ($text = $filters['q'] ?? null) {
             $id = preg_match('/^(?:SO-)?0*(\d+)$/i', $text, $match) ? (int) $match[1] : null;
@@ -49,5 +49,13 @@ class SimpleOrderController extends Controller
     public function show(SimpleOrder $simpleOrder)
     {
         return view('admin.simple-orders.show', ['order' => $simpleOrder->load(['items', 'attachments'])]);
+    }
+
+    public function status(Request $request, SimpleOrder $simpleOrder, SimpleOrderService $service)
+    {
+        $data = $request->validate(['status' => ['required', Rule::in(array_keys(SimpleOrder::STATUSES))], 'version' => ['required', 'integer', 'min:1']]);
+        $service->changeStatus($simpleOrder, $data['status'], (int) $data['version']);
+
+        return back()->with('success', 'تم تحديث حالة الطلب.');
     }
 }

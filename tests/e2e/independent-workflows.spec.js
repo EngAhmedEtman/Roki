@@ -103,6 +103,10 @@ test('ready-made card and sticker entries use one compact dialog and preserve cu
     await page.locator('[name=discount]').fill('5.10');
     await page.locator('[name=extra]').fill('1.25');
     await expect(page.locator('[data-simple-invoice=total]')).toContainText('91.5');
+    await page.locator('[name=deposit]').fill('9999');
+    expect(await page.locator('[name=deposit]').evaluate(input => input.checkValidity())).toBe(false);
+    await page.locator('[name=deposit]').fill('٣٠٫٢٥');
+    await expect(page.locator('[data-simple-invoice=remaining]')).toContainText('61.25');
     const fields = await page.locator('.simple-order-fields').boundingBox();
     const receipt = await page.locator('.simple-order-receipt').boundingBox();
     expect(receipt.x + receipt.width).toBeLessThanOrEqual(fields.x);
@@ -115,9 +119,11 @@ test('ready-made card and sticker entries use one compact dialog and preserve cu
     await page.locator('#simple-order-save').click();
     await page.waitForURL(/\/admin\/simple-orders\/\d+$/);
     await expect(page.locator('.simple-order-receipt')).toContainText('91.5');
+    await expect(page.locator('.simple-order-receipt')).toContainText('61.25');
     await expect(page.locator('.simple-detail-image')).toHaveCount(2);
     await page.getByRole('link', { name: 'تعديل الأوردر', exact: true }).click();
     await expect(page.locator('.simple-file-row')).toHaveCount(2);
+    await expect(page.locator('[name=deposit]')).toHaveValue('30.25');
     await expect(page.locator('[name=delivery_date]')).toHaveValue('2026-12-20');
     await page.locator('[name=aramex_code]').fill('ARMX-PRESETS');
     await page.locator('[name=extra]').fill('2.25');
@@ -135,6 +141,30 @@ test('ready-made card and sticker entries use one compact dialog and preserve cu
     await page.goto('/admin/simple-orders?q=ARMX-PRESETS');
     await expect(page.locator('.simple-order-card')).toHaveCount(1);
     await expect(page.locator('.simple-order-card img')).toHaveCount(2);
+    const card = page.locator('.simple-order-card');
+    await expect(card).toContainText('62.25');
+    for (const status of ['at_courier', 'delivered', 'collected']) {
+        const statusForm = card.locator('[data-simple-status-form]');
+        const version = Number(await statusForm.locator('[name=version]').inputValue());
+        await statusForm.locator('[name=status]').selectOption(status);
+        await statusForm.getByRole('button', { name: 'تحديث', exact: true }).click();
+        await expect(statusForm.locator('[name=version]')).toHaveValue(String(version + 1));
+        await expect(statusForm.locator('[name=status]')).toHaveValue(status);
+        await expect(card).toContainText('62.25');
+        await expect(card.locator('img')).toHaveCount(2);
+    }
+    await snapshot(page, 'simple-order-followup-cards');
+    await page.locator('#simple-status-filter').selectOption('collected');
+    await page.locator('.simple-history-filters button[type=submit]').click();
+    await expect(card).toHaveCount(1);
+    await card.getByRole('link', { name: 'تعديل', exact: true }).click();
+    await expect(page.locator('[name=deposit]')).toHaveValue('30.25');
+    await page.locator('#simple-order-save').click();
+    await page.waitForURL(/\/admin\/simple-orders\/\d+$/);
+    await expect(page.locator('[data-simple-status-form] [name=status]')).toHaveValue('collected');
+    await page.emulateMedia({ media: 'print' });
+    await expect(page.locator('[data-simple-status-form]')).not.toBeVisible();
+    await expect(page.locator('.simple-order-receipt')).toContainText('62.25');
     expect(errors).toEqual([]);
 });
 

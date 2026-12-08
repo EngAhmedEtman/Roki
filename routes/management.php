@@ -30,6 +30,7 @@ Route::middleware(['auth', 'active', 'staff'])->prefix('admin')->name('admin.')-
         Route::get('{simpleOrder}/pdfs', [SimpleOrderMediaController::class, 'downloadAll'])->name('pdfs');
         Route::get('{simpleOrder}/pdfs/{attachment}', [SimpleOrderMediaController::class, 'download'])->name('attachments.download');
         Route::post('/', [SimpleOrderController::class, 'store'])->name('store');
+        Route::post('{simpleOrder}/status', [SimpleOrderController::class, 'status'])->name('status');
         Route::get('{simpleOrder}/edit', [SimpleOrderController::class, 'edit'])->name('edit');
         Route::post('{simpleOrder}', [SimpleOrderController::class, 'update'])->name('update');
         Route::get('{simpleOrder}', [SimpleOrderController::class, 'show'])->name('show');

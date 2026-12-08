@@ -78,13 +78,19 @@ if (root && form) {
             if (cents === null) valid = false;
         }
         const total = valid ? subtotal + charges.shipping + charges.extra - charges.discount : null;
+        const depositCents = parseCents(form.elements.deposit.value || '0');
+        const deposit = depositCents === null ? null : BigInt(depositCents);
+        form.elements.deposit.setCustomValidity(deposit === null ? 'اكتب عربونًا صحيحًا بحد أقصى منزلتين عشريتين.' : '');
+        const excessiveDeposit = total !== null && deposit !== null && deposit > total;
+        if (excessiveDeposit) form.elements.deposit.setCustomValidity('العربون أكبر من إجمالي الأوردر.');
         const invalidTotal = subtotal > MAX || (total !== null && (total < 0 || total > MAX));
         const message = root.querySelector('[data-simple-order-error]');
-        message.hidden = !invalidTotal;
+        message.hidden = !invalidTotal && !excessiveDeposit;
         message.textContent = total !== null && total < 0 ? 'الخصم أكبر من إجمالي الأوردر.' : 'الإجمالي يتجاوز الحد المسموح.';
         if (invalidTotal) form.elements.discount.setCustomValidity(message.textContent);
-        const values = { subtotal: valid ? subtotal : null, ...charges, total: invalidTotal ? null : total };
-        for (const [key, value] of Object.entries(values)) root.querySelector(`[data-simple-invoice="${key}"]`).textContent = money(key === 'discount' && value !== null ? -value : value);
+        if (excessiveDeposit && !invalidTotal) message.textContent = 'العربون أكبر من إجمالي الأوردر.';
+        const values = { subtotal: valid ? subtotal : null, ...charges, total: invalidTotal ? null : total, deposit, remaining: !invalidTotal && !excessiveDeposit && total !== null && deposit !== null ? total - deposit : null };
+        for (const [key, value] of Object.entries(values)) root.querySelector(`[data-simple-invoice="${key}"]`).textContent = money(['discount', 'deposit'].includes(key) && value !== null ? -value : value);
         root.querySelector('[data-simple-empty]').hidden = rows().length > 0;
         root.querySelectorAll('[data-add-line]').forEach(button => { button.disabled = rows().length >= 30; });
     }

@@ -52,6 +52,7 @@
                         <x-ui.money-input name="discount" label="خصم" :value="Money::number($order->discount_cents ?? 0)" :required="false" />
                         <x-ui.money-input name="extra" label="مبلغ إضافي" :value="Money::number($order->extra_cents ?? 0)" :required="false" />
                     </div>
+                    <div class="simple-order-deposit"><x-ui.money-input name="deposit" label="العربون" :value="Money::number($order->deposit_cents ?? 0)" :required="false" /><p class="field__hint">يُخصم من المبلغ المتبقي على العميل.</p></div>
                     <details class="simple-order-options" @if($filesOpen) open @endif>
                         <summary>ملاحظات وملفات PDF @if($order->exists && $order->attachments->isNotEmpty())<span>{{ $order->attachments->count() }} ملفات محفوظة</span>@endif</summary>
                         <div class="form-grid">
@@ -65,7 +66,7 @@
             <aside class="simple-order-receipt" aria-labelledby="simple-invoice-title">
                 <div class="simple-receipt-heading"><i data-lucide="receipt-text" aria-hidden="true"></i><div><h2 id="simple-invoice-title">ملخص الفاتورة</h2><p>{{ $order->exists ? $order->code : 'أوردر جديد' }}</p></div></div>
                 <div data-simple-invoice-items class="simple-invoice-items"></div>
-                <dl class="simple-receipt-totals">@foreach(['subtotal' => 'إجمالي الأصناف', 'shipping' => 'الشحن', 'discount' => 'الخصم', 'extra' => 'الإضافات', 'total' => 'الإجمالي النهائي'] as $key => $label)<div @class(['is-total' => $key === 'total'])><dt>{{ $label }}</dt><dd data-simple-invoice="{{ $key }}">—</dd></div>@endforeach</dl>
+                <dl class="simple-receipt-totals">@foreach(['subtotal' => 'إجمالي الأصناف', 'shipping' => 'الشحن', 'discount' => 'الخصم', 'extra' => 'الإضافات', 'total' => 'إجمالي الطلب', 'deposit' => 'العربون', 'remaining' => 'المتبقي بعد العربون'] as $key => $label)<div @class(['is-total' => $key === 'remaining'])><dt>{{ $label }}</dt><dd data-simple-invoice="{{ $key }}">—</dd></div>@endforeach</dl>
                 <p class="simple-preview-error" data-simple-order-error aria-live="polite" hidden></p>
                 <button type="submit" class="btn btn-primary" id="simple-order-save"><i data-lucide="check" aria-hidden="true"></i>{{ $order->exists ? 'حفظ التعديلات' : 'حفظ الأوردر' }}</button>
             </aside>

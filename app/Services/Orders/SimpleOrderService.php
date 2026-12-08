@@ -29,6 +29,10 @@ class SimpleOrderService
     private function requestHash(array $data): string
     {
         $values = collect($data)->except(['idempotency_key', 'version', 'pdfs'])->all();
+        // Keep requests made before deposits were introduced replayable.
+        if (isset($values['deposit']) && Money::parse($values['deposit']) === 0) {
+            unset($values['deposit']);
+        }
         foreach ($values['items'] as &$item) {
             if (isset($item['image'])) {
                 $file = $item['image'];
@@ -112,10 +116,14 @@ class SimpleOrderService
                 if ($total < 0) {
                     throw ValidationException::withMessages(['discount' => 'الخصم أكبر من إجمالي الأوردر.']);
                 }
+                $deposit = Money::parse($data['deposit'] ?? Money::number($order?->deposit_cents ?? 0));
+                if ($deposit > $total) {
+                    throw ValidationException::withMessages(['deposit' => 'العربون أكبر من إجمالي الأوردر.']);
+                }
                 $new = $order === null;
                 $order ??= new SimpleOrder;
                 $order->fill(collect($data)->only(['customer_name', 'phone', 'alternate_phone', 'address', 'delivery_date', 'status', 'notes', 'aramex_code'])->all());
-                $order->fill(['subtotal_cents' => $subtotal, 'shipping_cents' => $shipping, 'discount_cents' => $discount, 'extra_cents' => $extra, 'total_cents' => $total]);
+                $order->fill(['subtotal_cents' => $subtotal, 'shipping_cents' => $shipping, 'discount_cents' => $discount, 'extra_cents' => $extra, 'total_cents' => $total, 'deposit_cents' => $deposit]);
                 if ($new) {
                     $order->fill(['creation_key' => $data['idempotency_key'], 'request_hash' => $hash, 'created_by' => auth()->id()]);
                 } else {
@@ -153,5 +161,27 @@ class SimpleOrderService
             }
             throw ValidationException::withMessages(['items' => 'تعذر حفظ الطلب المكرر. حدّث الصفحة.']);
         }
+    }
+
+    public function changeStatus(SimpleOrder $order, string $status, int $expectedVersion): SimpleOrder
+    {
+        if (! isset(SimpleOrder::STATUSES[$status])) {
+            throw ValidationException::withMessages(['status' => 'اختار حالة صحيحة للطلب.']);
+        }
+
+        return DB::transaction(function () use ($order, $status, $expectedVersion) {
+            $current = SimpleOrder::lockForUpdate()->findOrFail($order->id);
+            if ($current->status === $status) {
+                return $current;
+            }
+            if ($current->version !== $expectedVersion) {
+                throw ValidationException::withMessages(['status' => 'بيانات الطلب اتغيرت. حدّث الصفحة قبل تغيير الحالة.']);
+            }
+            $previous = $current->status;
+            $current->update(['status' => $status, 'version' => $current->version + 1]);
+            ActivityLogger::log('simple_order.status_changed', $current, ['from' => $previous, 'to' => $status]);
+
+            return $current;
+        }, 5);
     }
 }
