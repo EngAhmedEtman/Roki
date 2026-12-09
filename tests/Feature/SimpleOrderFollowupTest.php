@@ -82,7 +82,7 @@ class SimpleOrderFollowupTest extends TestCase
         $this->assertSame(0, $order->fresh()->deposit_cents);
     }
 
-    public function test_all_four_statuses_only_change_order_metadata_and_preserve_media_and_stock(): void
+    public function test_all_followup_statuses_only_change_order_metadata_and_preserve_media_and_stock(): void
     {
         $item = app(ManualStockService::class)->create(['name' => 'شوكولاتة', 'unit' => 'قطعة', 'opening_quantity' => '1', 'idempotency_key' => (string) Str::uuid()]);
         $data = $this->payload(['deposit' => '30.25', 'pdfs' => [UploadedFile::fake()->createWithContent('print.pdf', "%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF")]]);
@@ -94,7 +94,7 @@ class SimpleOrderFollowupTest extends TestCase
         $tables = ['manual_stock_items', 'manual_stock_movements', 'products', 'stock_movements', 'accounts', 'ledger_transactions', 'simple_account_books', 'simple_account_entries', 'independent_custody_holders', 'independent_custody_entries', 'simple_order_items', 'simple_order_attachments'];
         $before = collect($tables)->mapWithKeys(fn ($table) => [$table => DB::table($table)->orderBy('id')->get()->toJson()]);
         $files = Storage::disk('local')->allFiles();
-        foreach (['at_courier', 'delivered', 'collected', 'new'] as $index => $status) {
+        foreach (['at_courier', 'delivered', 'collection_requested', 'collected', 'new'] as $index => $status) {
             $this->from(route('admin.simple-orders.index'))->post(route('admin.simple-orders.status', $order), ['status' => $status, 'version' => $index + 1])->assertSessionHasNoErrors()->assertRedirect(route('admin.simple-orders.index'));
             $this->assertSame($status, $order->fresh()->status);
             $this->assertSame($index + 2, $order->fresh()->version);

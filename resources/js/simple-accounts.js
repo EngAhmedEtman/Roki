@@ -1,4 +1,4 @@
-import { parseCents } from './finance-math.js';
+import { parseCents, custodyPreview } from './finance-math.js';
 
 const root = document.querySelector('[data-simple-accounts]');
 const dialog = document.getElementById('simple-entry-modal');
@@ -9,6 +9,7 @@ if (root && form) {
     dialog.addEventListener('close', () => opener?.focus());
     const cash = Number(root.dataset.cash);
     const courier = Number(root.dataset.courier);
+    const balances = JSON.parse(root.dataset.custodyBalances || '{}');
     const amount = form.elements.amount;
     const preview = form.querySelector('.simple-preview');
     const help = form.querySelector('#simple-entry-help');
@@ -18,22 +19,40 @@ if (root && form) {
         expense: 'المصروف يتخصم من الرصيد المتاح. اختار التصنيف المناسب.',
         courier_due: 'اكتب المستحق الجديد فقط، وليس إجمالي المستحق عند الشركة.',
         courier_collection: 'المبلغ اللي استلمته يزيد رصيدك المتاح ويتخصم من مستحقات الشحن، ولا يُحسب كإيراد جديد.',
+        custody_grant: 'تحويل من الخزنة إلى عهدة الشخص، ولا يُحسب ضمن المصروفات.',
+        custody_return: 'إرجاع من عهدة الشخص إلى الخزنة، ولا يُحسب كإيراد جديد.',
     };
     function sync() {
         const type = form.elements.type.value;
-        help.textContent = messages[type] ?? '';
+        const transfer = type === 'custody_grant' || type === 'custody_return';
+        const holderField = form.querySelector('[data-simple-transfer-holder]');
+        holderField.hidden = !transfer;
+        form.elements.holder_id.disabled = !transfer;
+        form.elements.holder_id.required = transfer;
+        const source = form.elements.payment_source.value;
+        const custodyExpense = type === 'expense' && source.startsWith('custody:');
+        const holderId = transfer ? form.elements.holder_id.value : source.split(':')[1];
+        const custodyBefore = balances[holderId];
+        help.textContent = custodyExpense ? 'يتخصم من عهدة الشخص ويظهر ضمن المصروفات، من غير خصم تاني من الخزنة.' : (messages[type] ?? '');
         const cents = parseCents(amount.value);
         preview.hidden = cents === null || cents <= 0;
-        const cashEffect = type === 'expense' ? -(cents ?? 0) : ['income', 'courier_collection'].includes(type) ? (cents ?? 0) : 0;
+        const movement = custodyPreview(cash, custodyBefore ?? 0, cents ?? 0, type === 'custody_grant' ? 'grant' : type === 'custody_return' ? 'return' : 'expense');
+        const cashEffect = transfer ? movement.cash - cash : type === 'expense' && !custodyExpense ? -(cents ?? 0) : ['income', 'courier_collection'].includes(type) ? (cents ?? 0) : 0;
         const courierEffect = type === 'courier_due' ? (cents ?? 0) : type === 'courier_collection' ? -(cents ?? 0) : 0;
         form.querySelector('[data-preview-cash]').textContent = money(cash + cashEffect);
         form.querySelector('[data-preview-courier]').textContent = money(courier + courierEffect);
         form.querySelector('[data-preview-courier-row]').hidden = !type.startsWith('courier_');
-        const invalid = type === 'courier_collection' && cents !== null && cents > courier;
+        form.querySelector('[data-preview-custody-row]').hidden = !transfer && !custodyExpense;
+        form.querySelector('[data-preview-custody]').textContent = custodyBefore === undefined ? '—' : money(movement.custody);
+        const tooMuchCustody = (custodyExpense || type === 'custody_return') && custodyBefore !== undefined && cents !== null && cents > custodyBefore;
+        const tooMuchCash = type === 'custody_grant' && cents !== null && cents > cash;
+        const tooMuchCourier = type === 'courier_collection' && cents !== null && cents > courier;
+        const invalid = cents === 0 || tooMuchCustody || tooMuchCash || tooMuchCourier;
+        const message = cents === 0 ? 'المبلغ لازم يكون أكبر من صفر.' : tooMuchCustody ? 'المبلغ أكبر من المتبقي في عهدة الشخص.' : tooMuchCash ? 'المبلغ أكبر من المتاح بالخزنة الرئيسية.' : 'التحصيل أكبر من المستحق عند شركة الشحن. راجع المبلغ.';
         error.hidden = !invalid;
-        error.textContent = invalid ? 'التحصيل أكبر من المستحق عند شركة الشحن. راجع المبلغ.' : '';
+        error.textContent = invalid ? message : '';
         preview.classList.toggle('is-invalid', invalid);
-        amount.setCustomValidity(invalid ? 'التحصيل أكبر من المستحق عند شركة الشحن.' : '');
+        amount.setCustomValidity(invalid ? message : '');
     }
     form.addEventListener('input', sync);
     form.addEventListener('change', sync);

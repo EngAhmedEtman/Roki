@@ -4,8 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\IndependentCustodyHolder;
 use App\Models\Role;
+use App\Models\SimpleAccountBook;
 use App\Models\User;
 use App\Services\Finance\IndependentCustodyService;
+use App\Services\Finance\SimpleAccountService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -20,6 +22,7 @@ class IndependentCustodyTest extends TestCase
         parent::setUp();
         $this->travelTo(now('Africa/Cairo')->setDate(2026, 12, 7)->setTime(12, 0));
         $this->actingAs(User::factory()->create(['role_id' => Role::where('key', 'owner')->value('id'), 'is_active' => true]));
+        app(SimpleAccountService::class)->open(['opening_cash' => '10000', 'opening_courier' => '0', 'started_on' => '2026-12-01']);
     }
 
     private function holder(string $name = 'أحمد', string $opening = '1000'): IndependentCustodyHolder
@@ -112,14 +115,18 @@ class IndependentCustodyTest extends TestCase
         $this->post(route('admin.independent-custody.store'), $this->payload($holder, 'grant', '10'))->assertForbidden();
     }
 
-    public function test_custody_does_not_change_any_other_finance_stock_or_order_tables(): void
+    public function test_custody_links_simple_accounts_and_preserves_the_old_system_stock_and_orders(): void
     {
-        $tables = ['accounts', 'ledger_transactions', 'simple_account_books', 'simple_account_entries', 'custody_counts', 'custody_remittances', 'products', 'stock_movements', 'manual_stock_items', 'manual_stock_movements', 'customer_orders', 'simple_orders'];
+        $tables = ['accounts', 'ledger_transactions', 'custody_counts', 'custody_remittances', 'products', 'stock_movements', 'manual_stock_items', 'manual_stock_movements', 'customer_orders', 'simple_orders'];
         $before = collect($tables)->mapWithKeys(fn ($table) => [$table => DB::table($table)->orderBy('id')->get()->toJson()]);
         $holder = $this->holder();
         $this->post(route('admin.independent-custody.store'), $this->payload($holder, 'expense', '100'))->assertSessionHasNoErrors();
         foreach ($before as $table => $value) {
             $this->assertSame($value, DB::table($table)->orderBy('id')->get()->toJson(), $table);
         }
+        $this->assertDatabaseCount('simple_account_entries', 2);
+        $summary = app(SimpleAccountService::class)->summary(SimpleAccountBook::findOrFail(1));
+        $this->assertSame(900000, $summary['cash']);
+        $this->assertSame(10000, $summary['expenses']);
     }
 }

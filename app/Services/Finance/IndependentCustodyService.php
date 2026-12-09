@@ -18,6 +18,7 @@ class IndependentCustodyService
         try {
             return DB::transaction(function () use ($data) {
                 $opening = Money::parse($data['opening_amount']);
+                $book = app(SimpleAccountService::class)->lockBook();
                 $holder = IndependentCustodyHolder::firstOrCreate(['creation_key' => $data['idempotency_key']], ['name' => $data['name'], 'opened_on' => $data['opened_on']]);
                 if (! $holder->wasRecentlyCreated) {
                     $original = (int) ($holder->entries()->where('type', 'opening')->value('amount_cents') ?? 0);
@@ -28,7 +29,8 @@ class IndependentCustodyService
                     return $holder;
                 }
                 if ($opening > 0) {
-                    $holder->entries()->create(['idempotency_key' => $data['idempotency_key'], 'type' => 'opening', 'amount_cents' => $opening, 'occurred_on' => $data['opened_on'], 'created_by' => auth()->id()]);
+                    $entry = $holder->entries()->create(['idempotency_key' => $data['idempotency_key'], 'type' => 'opening', 'amount_cents' => $opening, 'occurred_on' => $data['opened_on'], 'created_by' => auth()->id()]);
+                    app(SimpleAccountService::class)->recordCustody($entry, $book);
                 }
                 ActivityLogger::log('independent_custody.holder_created', $holder);
 
@@ -50,6 +52,7 @@ class IndependentCustodyService
     {
         try {
             return DB::transaction(function () use ($data) {
+                $book = app(SimpleAccountService::class)->lockBook();
                 $holder = $this->lockHolder((int) $data['holder_id']);
                 $amount = Money::parse($data['amount']);
                 if ($amount <= 0 || ! in_array($data['type'], ['grant', 'expense', 'return'], true)) {
@@ -72,6 +75,7 @@ class IndependentCustodyService
                 }
                 $entry = $holder->entries()->create($attributes + ['idempotency_key' => $data['idempotency_key'], 'created_by' => auth()->id()]);
                 $this->assertHistory($holder);
+                app(SimpleAccountService::class)->recordCustody($entry, $book);
                 ActivityLogger::log('independent_custody.recorded', $entry);
 
                 return $entry;
@@ -84,6 +88,7 @@ class IndependentCustodyService
     public function void(IndependentCustodyEntry $entry): void
     {
         DB::transaction(function () use ($entry) {
+            $book = app(SimpleAccountService::class)->lockBook();
             $holder = $this->lockHolder($entry->independent_custody_holder_id);
             $entry = $holder->entries()->findOrFail($entry->id);
             if ($entry->voided_at) {
@@ -91,6 +96,11 @@ class IndependentCustodyService
             }
             $entry->update(['voided_at' => now(), 'voided_by' => auth()->id()]);
             $this->assertHistory($holder);
+            $accountEntry = $entry->accountEntry()->firstOrFail();
+            $accountEntry->update(['voided_at' => $entry->voided_at, 'voided_by' => $entry->voided_by]);
+            if ($entry->type === 'return' && ! $accountEntry->is_legacy_custody) {
+                app(SimpleAccountService::class)->assertCashAvailable($book, $accountEntry);
+            }
             ActivityLogger::log('independent_custody.voided', $entry);
         }, 5);
     }

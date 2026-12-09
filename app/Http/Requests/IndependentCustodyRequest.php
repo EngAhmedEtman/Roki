@@ -14,7 +14,9 @@ class IndependentCustodyRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()->can('independent_custody.manage');
+        $holderOnly = $this->routeIs('admin.independent-custody.holders.*') && ($this->route('holder') || (is_string($this->input('opening_amount')) && preg_match('/^0+(?:\.0{1,2})?$/D', $this->input('opening_amount'))));
+
+        return $this->user()->can('independent_custody.manage') && ($holderOnly || $this->user()->can('simple_accounts.manage'));
     }
 
     protected function prepareForValidation(): void

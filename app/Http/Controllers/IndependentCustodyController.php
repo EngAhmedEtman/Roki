@@ -5,8 +5,10 @@ namespace App\Http\Controllers;
 use App\Http\Requests\IndependentCustodyRequest;
 use App\Models\IndependentCustodyEntry;
 use App\Models\IndependentCustodyHolder;
+use App\Models\SimpleAccountBook;
 use App\Services\ActivityLogger;
 use App\Services\Finance\IndependentCustodyService;
+use App\Services\Finance\SimpleAccountService;
 use App\Support\CairoDate;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -28,7 +30,7 @@ class IndependentCustodyController extends Controller
         return DB::transaction(function () use ($filters, $service) {
             $choices = IndependentCustodyHolder::withBalance()->orderBy('name')->get();
             $holders = IndependentCustodyHolder::withBalance()->orderBy('name')->paginate(10, ['*'], 'holders_page')->withQueryString();
-            $rows = IndependentCustodyEntry::with('holder')->when($filters['holder'] ?? null, fn ($q, $holder) => $q->where('independent_custody_holder_id', $holder))
+            $rows = IndependentCustodyEntry::with(['holder', 'accountEntry'])->when($filters['holder'] ?? null, fn ($q, $holder) => $q->where('independent_custody_holder_id', $holder))
                 ->when($filters['month'] !== 'all', fn ($q) => $q->whereDateBetween('occurred_on', CairoDate::monthRange($filters['month'])))
                 ->when($filters['type'] ?? null, fn ($q, $type) => $q->where('type', $type))
                 ->when($filters['category'] ?? null, fn ($q, $category) => $q->where('type', 'expense')->where('category', $category))
@@ -42,7 +44,10 @@ class IndependentCustodyController extends Controller
                 $months->push($filters['month']);
             }
 
-            return view('admin.independent-custody.index', ['choices' => $choices, 'holders' => $holders, 'rows' => $rows, 'filters' => $filters, 'months' => $months->unique()->sortDesc(), 'summary' => $service->summary(isset($filters['holder']) ? (int) $filters['holder'] : null, $filters['month'])]);
+            $book = SimpleAccountBook::findOrFail(1);
+            $cash = auth()->user()->can('simple_accounts.manage') ? app(SimpleAccountService::class)->summary($book)['cash'] : null;
+
+            return view('admin.independent-custody.index', ['choices' => $choices, 'holders' => $holders, 'rows' => $rows, 'filters' => $filters, 'months' => $months->unique()->sortDesc(), 'summary' => $service->summary(isset($filters['holder']) ? (int) $filters['holder'] : null, $filters['month']), 'book' => $book, 'cash' => $cash]);
         });
     }
 

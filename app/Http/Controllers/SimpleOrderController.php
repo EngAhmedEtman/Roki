@@ -44,14 +44,14 @@ class SimpleOrderController extends Controller
         if ($filters['followup'] === 'undelivered') {
             $query->whereIn('status', ['new', 'at_courier']);
         } elseif ($filters['followup'] === 'uncollected') {
-            $query->whereIn('status', ['new', 'at_courier', 'delivered']);
+            $query->whereIn('status', ['new', 'at_courier', 'delivered', 'collection_requested']);
         }
         $counts = (clone $query)->selectRaw('status, COUNT(*) AS aggregate')->groupBy('status')->pluck('aggregate', 'status');
         $query->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status));
         match ($filters['sort']) {
             'oldest' => $query->orderBy('id'),
-            'undelivered_first' => $query->orderByRaw("CASE status WHEN 'new' THEN 0 WHEN 'at_courier' THEN 1 WHEN 'delivered' THEN 2 WHEN 'collected' THEN 3 ELSE 4 END")->orderByDesc('id'),
-            'uncollected_first' => $query->orderByRaw("CASE status WHEN 'delivered' THEN 0 WHEN 'at_courier' THEN 1 WHEN 'new' THEN 2 WHEN 'collected' THEN 3 ELSE 4 END")->orderByDesc('id'),
+            'undelivered_first' => $query->orderByRaw("CASE status WHEN 'new' THEN 0 WHEN 'at_courier' THEN 1 WHEN 'delivered' THEN 2 WHEN 'collection_requested' THEN 3 WHEN 'collected' THEN 4 ELSE 5 END")->orderByDesc('id'),
+            'uncollected_first' => $query->orderByRaw("CASE status WHEN 'collection_requested' THEN 0 WHEN 'delivered' THEN 1 WHEN 'at_courier' THEN 2 WHEN 'new' THEN 3 WHEN 'collected' THEN 4 ELSE 5 END")->orderByDesc('id'),
             'delivery_soon' => $query->orderByRaw('CASE WHEN delivery_date IS NULL THEN 1 ELSE 0 END')->orderBy('delivery_date')->orderByDesc('id'),
             default => $query->orderByDesc('id'),
         };

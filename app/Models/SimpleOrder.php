@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class SimpleOrder extends Model
 {
-    public const STATUSES = ['new' => 'جديد', 'at_courier' => 'في شركة الشحن', 'delivered' => 'تم التوصيل', 'collected' => 'تم التحصيل'];
+    public const STATUSES = ['new' => 'جديد', 'at_courier' => 'في شركة الشحن', 'delivered' => 'تم التوصيل', 'collection_requested' => 'تم تقديم طلب تحصيل', 'collected' => 'تم التحصيل'];
 
     public const LEGACY_STATUSES = ['done' => 'تم (قديم)', 'cancelled' => 'ملغي (قديم)'];
 

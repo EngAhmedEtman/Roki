@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\SimpleAccountRequest;
+use App\Models\IndependentCustodyHolder;
 use App\Models\SimpleAccountBook;
 use App\Models\SimpleAccountEntry;
 use App\Services\Finance\SimpleAccountService;
@@ -19,6 +20,7 @@ class SimpleAccountController extends Controller
         $filters = $request->validate([
             'type' => ['nullable', Rule::in(array_keys(SimpleAccountEntry::TYPES))],
             'category' => ['nullable', Rule::in(array_keys(SimpleAccountEntry::CATEGORIES))],
+            'source' => ['nullable', Rule::in(['cash', 'custody', 'courier'])],
             'month' => ['nullable', 'regex:/^(?:all|\d{4}-(?:0[1-9]|1[0-2]))$/D'],
         ]);
         $filters['month'] = $filters['month'] ?? substr(CairoDate::today(), 0, 7);
@@ -26,7 +28,10 @@ class SimpleAccountController extends Controller
         // Read balances and entries from the same snapshot during concurrent writes.
         return DB::transaction(function () use ($filters, $service) {
             $book = SimpleAccountBook::findOrFail(1);
-            $rows = $book->entries()->when($filters['type'] ?? null, fn ($q, $type) => $q->where('type', $type))
+            $rows = $book->entries()->with('custodyEntry.holder')->when($filters['type'] ?? null, fn ($q, $type) => $q->where('type', $type))
+                ->when(($filters['source'] ?? '') === 'cash', fn ($q) => $q->whereIn('type', ['income', 'expense', 'custody_grant'])->where(fn ($q) => $q->whereNull('independent_custody_entry_id')->orWhere('type', 'custody_grant')))
+                ->when(($filters['source'] ?? '') === 'custody', fn ($q) => $q->whereNotNull('independent_custody_entry_id')->whereIn('type', ['expense', 'custody_return']))
+                ->when(($filters['source'] ?? '') === 'courier', fn ($q) => $q->whereIn('type', ['courier_due', 'courier_collection', 'courier_adjustment']))
                 ->when($filters['category'] ?? null, fn ($q, $category) => $q->where('type', 'expense')->where('category', $category))
                 ->when($filters['month'] !== 'all', fn ($q) => $q->whereDateBetween('occurred_on', CairoDate::monthRange($filters['month'])))
                 ->orderByDesc('occurred_on')->orderByDesc('id')->paginate(20)->withQueryString();
@@ -41,8 +46,9 @@ class SimpleAccountController extends Controller
                 $months->push($filters['month']);
             }
             $months = $months->unique()->sortDesc()->values();
+            $custodyHolders = auth()->user()->can('independent_custody.manage') ? IndependentCustodyHolder::withBalance()->orderBy('name')->get() : collect();
 
-            return view('admin.simple-accounts.index', compact('book', 'summary', 'period', 'rows', 'filters', 'months'));
+            return view('admin.simple-accounts.index', compact('book', 'summary', 'period', 'rows', 'filters', 'months', 'custodyHolders'));
         });
     }
 
@@ -69,6 +75,7 @@ class SimpleAccountController extends Controller
 
     public function void(Request $request, SimpleAccountEntry $entry, SimpleAccountService $service)
     {
+        abort_if($entry->independent_custody_entry_id && ! $request->user()->can('independent_custody.manage'), 403);
         $data = $request->validate(['view_month' => ['nullable', 'regex:/^(?:all|\d{4}-(?:0[1-9]|1[0-2]))$/D']]);
         $service->void($entry);
 

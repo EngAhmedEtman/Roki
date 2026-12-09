@@ -46,14 +46,15 @@ class SimpleOrderListingTest extends TestCase
     public function test_followup_filters_prioritize_pending_orders_and_preserve_legacy_states(): void
     {
         $orders = [];
-        foreach (['new', 'at_courier', 'delivered', 'collected', 'done', 'cancelled'] as $status) {
+        foreach (['new', 'at_courier', 'delivered', 'collection_requested', 'collected', 'done', 'cancelled'] as $status) {
             $orders[$status] = $this->order(['status' => $status]);
         }
         $url = route('admin.simple-orders.index');
         $this->get($url.'?followup=undelivered&sort=undelivered_first')->assertOk()->assertViewHas('rows', fn ($rows) => $rows->pluck('id')->all() === [$orders['new']->id, $orders['at_courier']->id]);
-        $this->get($url.'?followup=uncollected&sort=uncollected_first')->assertOk()->assertViewHas('rows', fn ($rows) => $rows->pluck('status')->all() === ['delivered', 'at_courier', 'new']);
-        $this->get($url.'?sort=uncollected_first')->assertOk()->assertViewHas('rows', fn ($rows) => $rows->take(4)->pluck('status')->all() === ['delivered', 'at_courier', 'new', 'collected']);
-        $this->get($url.'?status=delivered')->assertOk()->assertViewHas('rows', fn ($rows) => $rows->total() === 1)->assertViewHas('statusCounts', fn ($counts) => $counts->sum() === 6);
+        $this->get($url.'?followup=uncollected&sort=uncollected_first')->assertOk()->assertViewHas('rows', fn ($rows) => $rows->pluck('status')->all() === ['collection_requested', 'delivered', 'at_courier', 'new']);
+        $this->get($url.'?sort=uncollected_first')->assertOk()->assertViewHas('rows', fn ($rows) => $rows->take(5)->pluck('status')->all() === ['collection_requested', 'delivered', 'at_courier', 'new', 'collected']);
+        $this->get($url.'?status=delivered')->assertOk()->assertViewHas('rows', fn ($rows) => $rows->total() === 1)->assertViewHas('statusCounts', fn ($counts) => $counts->sum() === 7);
+        $this->get($url.'?status=collection_requested')->assertOk()->assertSee('تم تقديم طلب تحصيل')->assertViewHas('rows', fn ($rows) => $rows->first()->id === $orders['collection_requested']->id);
         $this->get($url.'?status=done')->assertOk()->assertViewHas('rows', fn ($rows) => $rows->first()->id === $orders['done']->id);
     }
 

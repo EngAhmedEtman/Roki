@@ -22,6 +22,14 @@ test('independent custody receives money, tracks expenses and returns, and corre
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await login(page);
+    await page.goto('/admin/simple-accounts');
+    if (await page.locator('[name=opening_cash]').count()) {
+        await page.locator('[name=opening_cash]').fill('10000');
+        await page.locator('[name=opening_courier]').fill('0');
+        page.once('dialog', dialog => dialog.accept());
+        await page.getByRole('button', { name: 'حفظ وبدء التسجيل' }).click();
+        await expect(page.locator('[data-current-cash]')).toContainText('10,000');
+    }
     await page.goto('/admin/independent-custody');
     await expect(page.getByRole('heading', { name: 'ابدأ بإضافة صاحب العهدة' })).toBeVisible();
     await page.locator('.page-header [data-modal-open=custody-holder-modal]').click();
@@ -145,7 +153,7 @@ test('ready-made card and sticker entries use one compact dialog and preserve cu
     await expect(page.locator('[data-order-layout]')).toHaveAttribute('data-order-layout', 'rows');
     expect((await card.locator('img').first().boundingBox()).height).toBeLessThanOrEqual(48);
     await expect(card).toContainText('62.25');
-    for (const status of ['at_courier', 'delivered', 'collected']) {
+    for (const status of ['at_courier', 'delivered', 'collection_requested', 'collected']) {
         const statusForm = card.locator('[data-simple-status-form]');
         const version = Number(await statusForm.locator('[name=version]').inputValue());
         await statusForm.locator('[name=status]').selectOption(status);

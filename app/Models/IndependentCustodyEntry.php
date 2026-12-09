@@ -22,6 +22,11 @@ class IndependentCustodyEntry extends Model
         return $this->belongsTo(IndependentCustodyHolder::class, 'independent_custody_holder_id');
     }
 
+    public function accountEntry()
+    {
+        return $this->hasOne(SimpleAccountEntry::class, 'independent_custody_entry_id');
+    }
+
     public function scopeActive($query)
     {
         return $query->whereNull('voided_at');

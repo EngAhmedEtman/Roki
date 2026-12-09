@@ -18,8 +18,8 @@ Route::middleware(['auth', 'active', 'staff'])->prefix('admin')->name('admin.')-
         Route::get('/', [IndependentCustodyController::class, 'index'])->name('index');
         Route::post('holders', [IndependentCustodyController::class, 'storeHolder'])->name('holders.store');
         Route::post('holders/{holder}', [IndependentCustodyController::class, 'updateHolder'])->name('holders.update');
-        Route::post('entries', [IndependentCustodyController::class, 'store'])->name('store');
-        Route::post('entries/{entry}/void', [IndependentCustodyController::class, 'void'])->name('void');
+        Route::post('entries', [IndependentCustodyController::class, 'store'])->middleware('can:simple_accounts.manage')->name('store');
+        Route::post('entries/{entry}/void', [IndependentCustodyController::class, 'void'])->middleware('can:simple_accounts.manage')->name('void');
     });
     Route::middleware('can:simple_orders.manage')->prefix('simple-orders')->name('simple-orders.')->group(function () {
         Route::get('/', [SimpleOrderController::class, 'index'])->name('index');
