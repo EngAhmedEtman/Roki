@@ -34,6 +34,10 @@ Route::get('/storefront/session', StorefrontSessionController::class)->middlewar
 Route::post('/track', AnalyticsController::class)->middleware('throttle:120,1')->name('track');
 
 Route::get('/dashboard', function () {
+    if (! auth()->user()->can('dashboard.view') && auth()->user()->can('simple_orders.view')) {
+        return redirect()->route('admin.simple-orders.index');
+    }
+
     return redirect()->route('admin.dashboard');
 })->middleware(['auth', 'active'])->name('dashboard');
 

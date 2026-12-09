@@ -7,6 +7,7 @@ use App\Models\SimpleOrder;
 use App\Services\Orders\SimpleOrderService;
 use App\Support\AramexTracking;
 use App\Support\IndependentForm;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Url;
@@ -41,7 +42,7 @@ class Orders extends Workspace
 
     protected function ability(): string
     {
-        return 'simple_orders.manage';
+        return 'simple_orders.view';
     }
 
     public function mount(array $initialFilters = []): void
@@ -97,6 +98,7 @@ class Orders extends Workspace
 
     public function changeStatus(int $id, string $status, int $version): void
     {
+        Gate::authorize('simple_orders.status');
         Validator::make(compact('status', 'version'), ['status' => ['required', Rule::in(array_keys(SimpleOrder::STATUSES))], 'version' => ['required', 'integer', 'min:1']])->validate();
         app(SimpleOrderService::class)->changeStatus(SimpleOrder::findOrFail($id), $status, $version);
         $this->notice = 'تم تحديث حالة الطلب.';

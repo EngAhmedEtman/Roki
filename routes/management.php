@@ -21,19 +21,19 @@ Route::middleware(['auth', 'active', 'staff'])->prefix('admin')->name('admin.')-
         Route::post('entries', [IndependentCustodyController::class, 'store'])->middleware('can:simple_accounts.manage')->name('store');
         Route::post('entries/{entry}/void', [IndependentCustodyController::class, 'void'])->middleware('can:simple_accounts.manage')->name('void');
     });
-    Route::middleware('can:simple_orders.manage')->prefix('simple-orders')->name('simple-orders.')->group(function () {
+    Route::middleware('can:simple_orders.view')->prefix('simple-orders')->name('simple-orders.')->group(function () {
         Route::get('/', [SimpleOrderController::class, 'index'])->name('index');
-        Route::get('create', [SimpleOrderController::class, 'create'])->name('create');
+        Route::get('create', [SimpleOrderController::class, 'create'])->middleware('can:simple_orders.create')->name('create');
         Route::get('aramex', [SimpleOrderController::class, 'aramex'])->name('aramex');
-        Route::post('catalog', [SimpleOrderMediaController::class, 'store'])->name('catalog.store');
+        Route::post('catalog', [SimpleOrderMediaController::class, 'store'])->middleware('can:simple_orders.manage')->name('catalog.store');
         Route::get('catalog/{item}/image', [SimpleOrderMediaController::class, 'catalogImage'])->name('catalog-image');
         Route::get('{simpleOrder}/items/{item}/image', [SimpleOrderMediaController::class, 'itemImage'])->name('items.image');
         Route::get('{simpleOrder}/pdfs', [SimpleOrderMediaController::class, 'downloadAll'])->name('pdfs');
         Route::get('{simpleOrder}/pdfs/{attachment}', [SimpleOrderMediaController::class, 'download'])->name('attachments.download');
-        Route::post('/', [SimpleOrderController::class, 'store'])->name('store');
-        Route::post('{simpleOrder}/status', [SimpleOrderController::class, 'status'])->name('status');
-        Route::get('{simpleOrder}/edit', [SimpleOrderController::class, 'edit'])->name('edit');
-        Route::post('{simpleOrder}', [SimpleOrderController::class, 'update'])->name('update');
+        Route::post('/', [SimpleOrderController::class, 'store'])->middleware('can:simple_orders.create')->name('store');
+        Route::post('{simpleOrder}/status', [SimpleOrderController::class, 'status'])->middleware('can:simple_orders.status')->name('status');
+        Route::get('{simpleOrder}/edit', [SimpleOrderController::class, 'edit'])->middleware('can:simple_orders.manage')->name('edit');
+        Route::post('{simpleOrder}', [SimpleOrderController::class, 'update'])->middleware('can:simple_orders.manage')->name('update');
         Route::get('{simpleOrder}', [SimpleOrderController::class, 'show'])->name('show');
     });
     Route::middleware('can:simple_accounts.manage')->prefix('simple-accounts')->name('simple-accounts.')->group(function () {

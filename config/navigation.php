@@ -9,7 +9,7 @@ return [
         ['admin.simple-accounts.index', 'simple_accounts.manage', 'الحسابات المبسطة', 'notebook-pen', 'admin.simple-accounts.*'],
         ['admin.manual-stock.index', 'manual_stock.manage', 'الستوك اليدوي', 'boxes', 'admin.manual-stock.*'],
         ['admin.independent-custody.index', 'independent_custody.manage', 'العهد المستقلة', 'hand-coins', 'admin.independent-custody.*'],
-        ['admin.simple-orders.index', 'simple_orders.manage', 'الأوردرات البسيطة', 'clipboard-pen', 'admin.simple-orders.*'],
+        ['admin.simple-orders.index', 'simple_orders.view', 'الأوردرات البسيطة', 'clipboard-pen', 'admin.simple-orders.*'],
     ],
     'المبيعات' => [
         ['admin.orders.index', 'orders.view', 'الطلبات', 'clipboard-list', 'admin.orders.*'],

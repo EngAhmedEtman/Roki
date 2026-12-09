@@ -1,7 +1,7 @@
 <div class="iw-workspace"><x-independent.navigation active="orders" />
 @if($notice)<div class="iw-notice" role="status">{{ $notice }}</div>@endif
 <div class="simple-accounts simple-order-page" data-simple-order-view>
-    <x-ui.page-header :title="$order->code.' · '.$order->customer_name" description="تفاصيل الطلب" :back="route('admin.simple-orders.index')"><button type="button" class="btn btn-outline" data-simple-order-print><i data-lucide="printer" aria-hidden="true"></i>طباعة الفاتورة</button><a class="btn btn-primary" wire:navigate href="{{ route('admin.simple-orders.edit', $order) }}"><i data-lucide="pencil" aria-hidden="true"></i>تعديل الأوردر</a><a class="btn btn-outline" wire:navigate href="{{ route('admin.simple-orders.create') }}">أوردر جديد</a></x-ui.page-header>
+    <x-ui.page-header :title="$order->code.' · '.$order->customer_name" description="تفاصيل الطلب" :back="route('admin.simple-orders.index')"><button type="button" class="btn btn-outline" data-simple-order-print><i data-lucide="printer" aria-hidden="true"></i>طباعة الفاتورة</button>@can('simple_orders.manage')<a class="btn btn-primary" wire:navigate href="{{ route('admin.simple-orders.edit', $order) }}"><i data-lucide="pencil" aria-hidden="true"></i>تعديل الأوردر</a>@endcan @can('simple_orders.create')<a class="btn btn-outline" wire:navigate href="{{ route('admin.simple-orders.create') }}">أوردر جديد</a>@endcan</x-ui.page-header>
     @if($errors->has('status') || $errors->has('version'))<div class="callout tone-danger mb-3" role="alert">{{ $errors->first('status') ?: $errors->first('version') }}</div>@endif
     <div class="simple-order-layout">
         <div class="simple-order-fields">

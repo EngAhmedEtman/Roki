@@ -4,6 +4,7 @@ namespace App\Livewire\Independent;
 
 use App\Models\SimpleOrder;
 use App\Services\Orders\SimpleOrderService;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Locked;
@@ -15,7 +16,7 @@ class OrderDetails extends Workspace
 
     protected function ability(): string
     {
-        return 'simple_orders.manage';
+        return 'simple_orders.view';
     }
 
     public function mount(int $orderId): void
@@ -26,6 +27,7 @@ class OrderDetails extends Workspace
 
     public function changeStatus(string $status, int $version): void
     {
+        Gate::authorize('simple_orders.status');
         Validator::make(compact('status', 'version'), ['status' => ['required', Rule::in(array_keys(SimpleOrder::STATUSES))], 'version' => ['required', 'integer', 'min:1']])->validate();
         app(SimpleOrderService::class)->changeStatus(SimpleOrder::findOrFail($this->orderId), $status, $version);
         $this->notice = 'تم تحديث حالة الطلب.';

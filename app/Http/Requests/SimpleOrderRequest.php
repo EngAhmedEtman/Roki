@@ -11,7 +11,7 @@ class SimpleOrderRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()->can('simple_orders.manage');
+        return $this->user()->can($this->routeIs('admin.simple-orders.update') ? 'simple_orders.manage' : 'simple_orders.create');
     }
 
     protected function prepareForValidation(): void

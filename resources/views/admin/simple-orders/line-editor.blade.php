@@ -9,7 +9,7 @@
         <section data-line-stock hidden aria-label="الأصناف الجاهزة">
             <div class="simple-stock-selected" data-stock-selected hidden><strong data-stock-name></strong><button type="button" class="btn btn-ghost btn-sm" data-stock-change>تغيير الصنف</button></div>
             <div data-stock-browser>
-                <div class="simple-picker-toolbar"><div class="field"><label class="sr-only" for="simple-catalog-search">بحث عن صنف جاهز</label><input id="simple-catalog-search" type="search" placeholder="ابحث عن صنف جاهز…" autocomplete="off"></div><button type="button" class="btn btn-outline btn-sm" data-catalog-add>صنف جديد</button></div>
+                <div class="simple-picker-toolbar"><div class="field"><label class="sr-only" for="simple-catalog-search">بحث عن صنف جاهز</label><input id="simple-catalog-search" type="search" placeholder="ابحث عن صنف جاهز…" autocomplete="off"></div>@can('simple_orders.manage')<button type="button" class="btn btn-outline btn-sm" data-catalog-add>صنف جديد</button>@endcan</div>
                 <div class="simple-picker-grid" data-catalog-grid></div>
                 <p data-catalog-empty class="field__hint" hidden>لا توجد أصناف مطابقة.</p>
             </div>

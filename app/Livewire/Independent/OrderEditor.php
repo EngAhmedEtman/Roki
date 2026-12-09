@@ -8,6 +8,7 @@ use App\Models\SimpleOrder;
 use App\Services\Inventory\ManualStockService;
 use App\Services\Orders\SimpleOrderService;
 use App\Support\IndependentForm;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\WithFileUploads;
@@ -23,11 +24,12 @@ class OrderEditor extends Workspace
 
     protected function ability(): string
     {
-        return 'simple_orders.manage';
+        return 'simple_orders.create';
     }
 
     public function mount(?int $orderId = null): void
     {
+        Gate::authorize($orderId ? 'simple_orders.manage' : 'simple_orders.create');
         if ($orderId) {
             SimpleOrder::findOrFail($orderId);
         }
@@ -36,6 +38,7 @@ class OrderEditor extends Workspace
 
     public function saveOrder(array $payload): array
     {
+        Gate::authorize($this->orderId ? 'simple_orders.manage' : 'simple_orders.create');
         $order = $this->orderId ? SimpleOrder::findOrFail($this->orderId) : null;
         $files = [];
         foreach ($payload['items'] ?? [] as $index => $item) {
@@ -61,6 +64,7 @@ class OrderEditor extends Workspace
 
     public function createCatalog(array $payload): array
     {
+        Gate::authorize('simple_orders.manage');
         try {
             $data = IndependentForm::validate(ManualStockRequest::class, 'admin.simple-orders.catalog.store', $payload);
             $item = app(ManualStockService::class)->create($data);
@@ -73,6 +77,7 @@ class OrderEditor extends Workspace
 
     public function render()
     {
+        Gate::authorize($this->orderId ? 'simple_orders.manage' : 'simple_orders.create');
         $order = $this->orderId ? SimpleOrder::with(['items', 'attachments'])->findOrFail($this->orderId) : new SimpleOrder;
 
         return view('livewire.independent.order-editor', ['order' => $order, 'catalog' => app(SimpleOrderService::class)->catalog()]);

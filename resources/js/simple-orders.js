@@ -214,7 +214,7 @@ if (root && form && !boundEditors.has(root)) {
     picker.addEventListener('close', () => { if (editorPreview) URL.revokeObjectURL(editorPreview); editorPreview = null; opener?.isConnected && opener.focus(); });
     picker.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
     picker.addEventListener('mousedown', event => { if (busy) event.stopPropagation(); });
-    picker.querySelector('[data-catalog-add]').addEventListener('click', () => { editor.hidden = true; create.hidden = false; picker.querySelector('[data-catalog-error]').hidden = true; create.elements.name.focus(); });
+    picker.querySelector('[data-catalog-add]')?.addEventListener('click', () => { editor.hidden = true; create.hidden = false; picker.querySelector('[data-catalog-error]').hidden = true; create.elements.name.focus(); });
     picker.querySelector('[data-catalog-cancel]').addEventListener('click', () => { create.hidden = true; editor.hidden = false; search.focus(); });
     create.addEventListener('submit', async event => {
         event.preventDefault(); event.stopImmediatePropagation(); if (busy) return;

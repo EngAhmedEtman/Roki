@@ -53,7 +53,10 @@ class AppServiceProvider extends ServiceProvider
                 return false;
             }
             if (in_array($ability, config('permissions.all'), true)) {
-                return in_array($ability, $user->role?->permissions ?? [], true);
+                $permissions = $user->role?->permissions ?? [];
+
+                return in_array($ability, $permissions, true)
+                    || (in_array($ability, ['simple_orders.view', 'simple_orders.create', 'simple_orders.status'], true) && in_array('simple_orders.manage', $permissions, true));
             }
 
             return null;

@@ -28,6 +28,10 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
+        if (! $request->user()->can('dashboard.view') && $request->user()->can('simple_orders.view')) {
+            return redirect()->route('admin.simple-orders.index');
+        }
+
         return redirect()->intended(route('dashboard', absolute: false));
     }
 
