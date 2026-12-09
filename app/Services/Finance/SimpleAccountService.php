@@ -90,7 +90,6 @@ class SimpleAccountService
             if ($entry->type === 'courier_collection') {
                 $this->assertCourierBalance($book);
             }
-            $this->assertCustodyFunding($book);
             ActivityLogger::log('simple_accounts.recorded', $entry, $attributes);
 
             return $entry;
@@ -114,7 +113,6 @@ class SimpleAccountService
             if (in_array($entry->type, ['courier_due', 'courier_adjustment'], true)) {
                 $this->assertCourierBalance($book);
             }
-            $this->assertCustodyFunding($book);
             ActivityLogger::log('simple_accounts.voided', $entry);
         }, 5);
     }
@@ -165,42 +163,9 @@ class SimpleAccountService
             'amount_cents' => $entry->amount_cents, 'category' => $entry->category, 'occurred_on' => $entry->occurred_on->toDateString(),
             'notes' => $entry->notes, 'created_by' => $entry->created_by,
         ]);
-        if ($accountEntry->type === 'custody_grant') {
-            $this->assertCashAvailable($book, $accountEntry);
-        }
         ActivityLogger::log('simple_accounts.custody_recorded', $accountEntry);
 
         return $accountEntry;
-    }
-
-    public function assertCashAvailable(SimpleAccountBook $book, SimpleAccountEntry $boundary): void
-    {
-        $cash = $book->opening_cash_cents;
-        $from = $boundary->occurred_on->toDateString();
-        foreach ($book->entries()->active()->orderBy('occurred_on')->orderBy('id')->get() as $entry) {
-            $cash += $entry->cashEffect();
-            $date = $entry->occurred_on->toDateString();
-            if (($date > $from || ($date === $from && $entry->id >= $boundary->id)) && $cash < 0) {
-                throw ValidationException::withMessages(['amount' => 'المبلغ أكبر من المتاح بالخزنة في تاريخ الحركة أو يجعل حركة لاحقة بلا رصيد. راجع المبلغ والتاريخ.']);
-            }
-        }
-        if ($cash < 0) {
-            throw ValidationException::withMessages(['amount' => 'المبلغ أكبر من الرصيد المتاح بالخزنة.']);
-        }
-    }
-
-    private function assertCustodyFunding(SimpleAccountBook $book): void
-    {
-        if (! $book->entries()->active()->where('type', 'custody_grant')->where('is_legacy_custody', false)->exists()) {
-            return;
-        }
-        $cash = $book->opening_cash_cents;
-        foreach ($book->entries()->active()->orderBy('occurred_on')->orderBy('id')->get() as $entry) {
-            $cash += $entry->cashEffect();
-            if ($entry->type === 'custody_grant' && ! $entry->is_legacy_custody && $cash < 0) {
-                throw ValidationException::withMessages(['amount' => 'الحركة تؤثر على فلوس تم تسليمها كعهدة. راجع الرصيد والتاريخ أو ألغِ التسليم أولًا.']);
-            }
-        }
     }
 
     public function adjustCourier(array $data): SimpleAccountEntry

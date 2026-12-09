@@ -98,7 +98,7 @@ class IndependentCustodyTest extends TestCase
         $this->post(route('admin.independent-custody.store'), $this->payload($holder, 'expense', '100', ['notes' => 'ديسمبر']))->assertSessionHasNoErrors();
         $this->travelTo(now('Africa/Cairo')->setDate(2027, 1, 31));
         $this->post(route('admin.independent-custody.store'), $this->payload($holder, 'expense', '50', ['occurred_on' => '2027-01-31', 'notes' => 'آخر يناير']))->assertSessionHasNoErrors();
-        $this->get(route('admin.independent-custody.index', ['holder' => $holder->id, 'month' => '2027-01']))->assertOk()->assertSee('آخر يناير')->assertViewHas('summary', fn ($summary) => $summary['expenses'] === 5000 && $summary['balance'] === 85000);
+        $this->get(route('admin.independent-custody.index', ['holder' => $holder->id, 'month' => '2027-01', 'tab' => 'history']))->assertOk()->assertSee('آخر يناير')->assertViewHas('summary', fn ($summary) => $summary['expenses'] === 5000 && $summary['balance'] === 85000);
     }
 
     public function test_invalid_money_categories_dates_and_unauthorized_access_are_rejected(): void

@@ -1,9 +1,13 @@
 import { normalizeMoney, parseCents } from './finance-math.js';
 
-document.querySelector('[data-simple-order-print]')?.addEventListener('click', () => window.print());
+document.addEventListener('click', event => { if (event.target.closest('[data-simple-order-print]')) window.print(); });
+const boundEditors = new WeakSet();
+function initSimpleOrderEditor() {
 const root = document.querySelector('[data-simple-order-editor]');
 const form = document.getElementById('simple-order-form');
-if (root && form) {
+if (root && form && !boundEditors.has(root)) {
+    boundEditors.add(root);
+    const wire = () => window.Livewire.find(root.closest('[data-independent-editor]').getAttribute('wire:id'));
     const catalog = JSON.parse(root.dataset.simpleCatalog);
     const container = document.getElementById('simple-order-items');
     const template = document.getElementById('simple-order-item-template');
@@ -219,18 +223,48 @@ if (root && form) {
         const submit = create.querySelector('[type=submit]'); submit.textContent = 'جاري الحفظ…';
         picker.querySelectorAll('button').forEach(button => { button.disabled = true; });
         try {
-            const response = await fetch(create.action, { method: 'POST', body: data, headers: { Accept: 'application/json' } });
-            const result = await response.json();
-            if (!response.ok) { const failure = new Error(); failure.userMessage = result.errors ? Object.values(result.errors).flat().join(' ') : 'تعذر حفظ الصنف. حاول مرة أخرى.'; throw failure; }
+            const result = await wire().createCatalog(Object.fromEntries(data));
+            if (!result.ok) { const failure = new Error(); failure.userMessage = result.errors ? Object.values(result.errors).flat().join(' ') : 'تعذر حفظ الصنف. حاول مرة أخرى.'; throw failure; }
             catalog[result.key] = result.item; create.reset(); create.elements.idempotency_key.value = crypto.randomUUID();
             create.hidden = true; editor.hidden = false; renderCatalog(); selectStock(result.key);
         } catch (failure) { createError.textContent = failure.userMessage || 'تعذر الحفظ. راجع الاتصال وحاول مرة أخرى.'; createError.hidden = false; }
         finally { busy = false; submit.textContent = 'حفظ الصنف'; picker.querySelectorAll('button').forEach(button => { button.disabled = false; }); }
     });
     form.addEventListener('input', sync); form.addEventListener('change', sync);
-    form.addEventListener('submit', event => {
+    let saving = false;
+    form.addEventListener('submit', async event => {
+        event.preventDefault(); event.stopImmediatePropagation();
+        if (saving) return;
         const invalid = rows().find(row => !field(row, 'catalog_key').value || !field(row, 'title').value || lineTotal(field(row, 'quantity').value, field(row, 'unit_price').value) === null);
-        if (!rows().length || invalid) { event.preventDefault(); event.stopImmediatePropagation(); openEditor(invalid || null); }
+        if (!rows().length || invalid) { openEditor(invalid || null); return; }
+        if (!form.reportValidity()) return;
+        saving = true;
+        const submit = document.getElementById('simple-order-save');
+        const originalText = submit.textContent;
+        submit.disabled = true;
+        let feedback = root.querySelector('[data-livewire-order-feedback]');
+        if (!feedback) { feedback = document.createElement('div'); feedback.className = 'iw-errors'; feedback.dataset.livewireOrderFeedback = ''; feedback.setAttribute('role','alert'); root.prepend(feedback); }
+        feedback.hidden = true;
+        try {
+            const payload = {};
+            for (const key of ['customer_name','phone','alternate_phone','address','delivery_date','aramex_code','shipping','discount','extra','deposit','notes','idempotency_key','version']) if (form.elements[key]) payload[key] = form.elements[key].value;
+            payload.remove_attachments = [...form.querySelectorAll('[name="remove_attachments[]"]:checked')].map(input => input.value);
+            payload.items = rows().map(row => ({ id: field(row,'id').value, catalog_key: field(row,'catalog_key').value, title: field(row,'title').value, quantity: field(row,'quantity').value, unit_price: field(row,'unit_price').value, remove_image: field(row,'remove_image').checked ? '1':'0' }));
+            const uploads = [];
+            rows().forEach((row,index) => { const file = field(row,'image').files[0]; if (file) uploads.push([`uploads.images.${index}`,file]); });
+            [...document.getElementById('simple-pdfs').files].forEach((file,index) => uploads.push([`uploads.pdfs.${index}`,file]));
+            wire().$set('uploads', [], false);
+            for (const [index,[property,file]] of uploads.entries()) {
+                submit.textContent = `رفع الملفات (${index+1}/${uploads.length})…`;
+                await new Promise((resolve,reject) => wire().upload(property,file,resolve,() => reject(new Error('تعذّر رفع الملف. راجع الاتصال وحاول مرة أخرى.'))));
+            }
+            submit.textContent = 'جارٍ حفظ الأوردر…';
+            const result = await wire().saveOrder(payload);
+            if (result?.ok) { window.Livewire.navigate(result.url); return; }
+            feedback.textContent = result?.errors ? Object.values(result.errors).flat().join(' · ') : 'تعذّر الحفظ. راجع البيانات وحاول مرة أخرى.';
+            feedback.hidden = false; feedback.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        } catch (failure) { feedback.textContent = failure.message || 'تعذّر الحفظ. حاول مرة أخرى.'; feedback.hidden = false; }
+        finally { saving = false; submit.disabled = false; submit.textContent = originalText; }
     });
     const pdfs = document.getElementById('simple-pdfs');
     pdfs.addEventListener('change', () => {
@@ -240,6 +274,12 @@ if (root && form) {
         root.querySelector('[data-pdf-selection]').textContent = files.length ? files.map(file => file.name).join(' · ') : 'اختياري · حتى 10 ملفات، كل ملف حتى 20 ميجا.';
         if (invalid) pdfs.reportValidity();
     });
-    window.addEventListener('pagehide', event => { if (!event.persisted) for (const row of previews.keys()) revokeRow(row); });
+    const releasePreviews = () => { for (const row of previews.keys()) revokeRow(row); };
+    window.addEventListener('pagehide', releasePreviews);
+    document.addEventListener('livewire:navigating', () => { releasePreviews(); window.removeEventListener('pagehide', releasePreviews); }, { once: true });
     rows().forEach(paintRow); sync();
 }
+
+}
+initSimpleOrderEditor();
+document.addEventListener('livewire:navigated', initSimpleOrderEditor);

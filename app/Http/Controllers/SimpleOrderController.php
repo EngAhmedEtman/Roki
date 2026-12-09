@@ -15,6 +15,11 @@ class SimpleOrderController extends Controller
 {
     public function index(Request $request)
     {
+        return view('admin.simple-orders.index', $this->data($request));
+    }
+
+    public function data(Request $request)
+    {
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:100'], 'status' => ['nullable', Rule::in(array_keys(SimpleOrder::STATUSES + SimpleOrder::LEGACY_STATUSES))],
             'followup' => ['nullable', Rule::in(['all', 'undelivered', 'uncollected'])],
@@ -56,7 +61,7 @@ class SimpleOrderController extends Controller
             default => $query->orderByDesc('id'),
         };
 
-        return view('admin.simple-orders.index', ['rows' => $query->with(['items', 'attachments'])->paginate((int) $filters['per_page'])->appends($filters), 'filters' => $filters, 'viewMode' => $view, 'statusCounts' => $counts]);
+        return ['rows' => $query->with(['items', 'attachments'])->paginate((int) $filters['per_page'])->appends($filters), 'filters' => $filters, 'viewMode' => $view, 'statusCounts' => $counts];
     }
 
     public function create(SimpleOrderService $service)

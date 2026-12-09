@@ -36,7 +36,7 @@ class ManualStockTest extends TestCase
 
     public function test_creation_and_fractional_movements_are_exact(): void
     {
-        $this->get(route('admin.manual-stock.index'))->assertOk()->assertSee('ابدأ بأول منتج عندك');
+        $this->get(route('admin.manual-stock.index'))->assertOk()->assertSee('لا توجد أصناف هنا بعد');
         $item = $this->createItem('١٠٫١٢٥');
         $this->post(route('admin.manual-stock.move'), $this->payload($item, 'out', '٢٫٠٢٥'))->assertSessionHasNoErrors();
         $this->post(route('admin.manual-stock.move'), $this->payload($item, 'in', '0.001'))->assertSessionHasNoErrors();

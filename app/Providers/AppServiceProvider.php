@@ -8,6 +8,7 @@ use App\Services\ActivityLogger;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\URL;
@@ -29,8 +30,13 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Preserve the existing per-file PDF limit when uploading through Livewire.
+        config([
+            'livewire.temporary_file_upload.disk' => 'local',
+            'livewire.temporary_file_upload.rules' => ['required', 'file', 'max:20480'],
+        ]);
         // Date columns are stored as "Y-m-d 00:00:00"; a plain whereBetween with "Y-m-d" drops the last day.
-        \Illuminate\Database\Query\Builder::macro('whereDateBetween', function (string $column, array $range) {
+        Builder::macro('whereDateBetween', function (string $column, array $range) {
             [$from, $to] = array_values($range);
 
             return $this->where($column, '>=', substr((string) $from, 0, 10))->where($column, '<=', substr((string) $to, 0, 10).' 23:59:59');

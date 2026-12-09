@@ -98,9 +98,6 @@ class IndependentCustodyService
             $this->assertHistory($holder);
             $accountEntry = $entry->accountEntry()->firstOrFail();
             $accountEntry->update(['voided_at' => $entry->voided_at, 'voided_by' => $entry->voided_by]);
-            if ($entry->type === 'return' && ! $accountEntry->is_legacy_custody) {
-                app(SimpleAccountService::class)->assertCashAvailable($book, $accountEntry);
-            }
             ActivityLogger::log('independent_custody.voided', $entry);
         }, 5);
     }

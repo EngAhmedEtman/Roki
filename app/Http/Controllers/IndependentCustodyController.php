@@ -19,6 +19,11 @@ class IndependentCustodyController extends Controller
 {
     public function index(Request $request, IndependentCustodyService $service)
     {
+        return view('admin.independent-custody.index', $this->data($request, $service));
+    }
+
+    public function data(Request $request, IndependentCustodyService $service)
+    {
         $filters = $request->validate([
             'holder' => ['nullable', 'integer', 'exists:independent_custody_holders,id'],
             'month' => ['nullable', 'regex:/^(?:all|\d{4}-(?:0[1-9]|1[0-2]))$/D'],
@@ -29,7 +34,7 @@ class IndependentCustodyController extends Controller
 
         return DB::transaction(function () use ($filters, $service) {
             $choices = IndependentCustodyHolder::withBalance()->orderBy('name')->get();
-            $holders = IndependentCustodyHolder::withBalance()->orderBy('name')->paginate(10, ['*'], 'holders_page')->withQueryString();
+            $holders = IndependentCustodyHolder::withBalance()->when($filters['holder'] ?? null, fn ($q, $holder) => $q->whereKey($holder))->orderBy('name')->paginate(10, ['*'], 'holders_page')->withQueryString();
             $rows = IndependentCustodyEntry::with(['holder', 'accountEntry'])->when($filters['holder'] ?? null, fn ($q, $holder) => $q->where('independent_custody_holder_id', $holder))
                 ->when($filters['month'] !== 'all', fn ($q) => $q->whereDateBetween('occurred_on', CairoDate::monthRange($filters['month'])))
                 ->when($filters['type'] ?? null, fn ($q, $type) => $q->where('type', $type))
@@ -47,7 +52,7 @@ class IndependentCustodyController extends Controller
             $book = SimpleAccountBook::findOrFail(1);
             $cash = auth()->user()->can('simple_accounts.manage') ? app(SimpleAccountService::class)->summary($book)['cash'] : null;
 
-            return view('admin.independent-custody.index', ['choices' => $choices, 'holders' => $holders, 'rows' => $rows, 'filters' => $filters, 'months' => $months->unique()->sortDesc(), 'summary' => $service->summary(isset($filters['holder']) ? (int) $filters['holder'] : null, $filters['month']), 'book' => $book, 'cash' => $cash]);
+            return ['choices' => $choices, 'holders' => $holders, 'rows' => $rows, 'filters' => $filters, 'months' => $months->unique()->sortDesc(), 'summary' => $service->summary(isset($filters['holder']) ? (int) $filters['holder'] : null, $filters['month']), 'book' => $book, 'cash' => $cash];
         });
     }
 

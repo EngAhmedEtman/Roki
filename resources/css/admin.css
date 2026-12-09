@@ -3,6 +3,9 @@
 @import '@fontsource/cairo/arabic-700.css';
 @import './simple-accounts.css';
 @import './independent-tools.css';
+@import './independent-workspace.css';
+
+[x-persist] { display: contents; }
 
 /*
  * Roki admin design system. Compact business-app look: white side menu, light canvas,

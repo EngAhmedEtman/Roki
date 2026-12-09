@@ -29,7 +29,8 @@
         @endif
     </div>
 
-    <div class="app-backdrop" id="sidebar-backdrop" hidden></div>
+    @persist('admin-backdrop')<div class="app-backdrop" id="sidebar-backdrop" hidden></div>@endpersist
+    @persist('admin-sidebar')
     <aside class="app-sidebar" id="admin-sidebar" aria-label="القائمة الرئيسية">
         <div class="app-sidebar__brand">
             <img src="{{ route('brand.logo') }}" alt="" width="36" height="36">
@@ -45,9 +46,10 @@
             </form>
         </div>
     </aside>
+    @endpersist
 
     <div class="app-main">
-        <header class="app-topbar">
+        @persist('admin-topbar')<header class="app-topbar">
             <button type="button" class="btn btn-outline btn-icon app-topbar__menu" id="sidebar-open" aria-label="فتح القائمة" aria-controls="admin-sidebar" aria-expanded="false"><i data-lucide="menu"></i></button>
             @can('orders.view')
                 <form action="{{ route('admin.orders.index') }}" class="app-search" role="search">
@@ -58,26 +60,26 @@
                 </form>
             @endcan
             <div class="app-topbar__actions">
-                <button type="button" class="btn btn-primary" data-modal-open="quick-add"><i data-lucide="plus"></i><span class="hidden sm:inline">إضافة سريعة</span></button>
+                <button type="button" class="btn btn-primary" data-modal-open="quick-add" aria-label="إضافة سريعة"><i data-lucide="plus"></i><span class="hidden sm:inline">إضافة سريعة</span></button>
                 <div class="app-topbar__user flex items-center gap-2">
                     <span class="app-avatar" aria-hidden="true">{{ mb_substr($user->name, 0, 1) }}</span>
                     <div class="text-xs leading-tight"><strong class="block text-slate-800">{{ $user->name }}</strong><span class="text-slate-500">{{ $user->role?->name }}</span></div>
                 </div>
             </div>
-        </header>
+        </header>@endpersist
 
         <main class="app-content" id="main-content">
             @yield('content')
         </main>
     </div>
 
-    <nav class="app-bottom-nav" aria-label="التنقل السريع">
+    @persist('admin-bottom-nav')<nav class="app-bottom-nav" aria-label="التنقل السريع">
         @can('dashboard.view')<a href="{{ route('admin.dashboard') }}" @if(request()->routeIs('admin.dashboard')) aria-current="page" @endif><i data-lucide="house"></i>الرئيسية</a>@endcan
         @can('orders.view')<a href="{{ route('admin.orders.index') }}" @if(request()->routeIs('admin.orders.*')) aria-current="page" @endif><i data-lucide="clipboard-list"></i>الطلبات</a>@endcan
         <button type="button" class="is-add" data-modal-open="quick-add" aria-label="إضافة سريعة"><span><i data-lucide="plus"></i></span></button>
         @can('accounts.view')<a href="{{ route('admin.treasury') }}" @if(request()->routeIs('admin.treasury', 'admin.accounts.*')) aria-current="page" @endif><i data-lucide="wallet"></i>الخزنة</a>@elsecan('custody.own')<a href="{{ route('admin.my-custody') }}"><i data-lucide="briefcase"></i>عهدتي</a>@endcan
         <button type="button" id="mobile-more"><i data-lucide="menu"></i>المزيد</button>
-    </nav>
+    </nav>@endpersist
 
     <x-ui.modal id="quick-add" title="إضافة سريعة" description="اختار العملية اللي عايز تسجلها" size="sm">
         <div class="quick-grid">

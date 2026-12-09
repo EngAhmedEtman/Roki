@@ -15,19 +15,28 @@ class ManualStockController extends Controller
 {
     public function index(Request $request)
     {
+        return view('admin.manual-stock.index', $this->data($request));
+    }
+
+    public function data(Request $request)
+    {
         $filters = $request->validate(['q' => ['nullable', 'string', 'max:100'], 'availability' => ['nullable', Rule::in(['available', 'empty'])], 'item' => ['nullable', 'integer', 'exists:manual_stock_items,id']]);
 
         return DB::transaction(function () use ($filters) {
             $items = ManualStockItem::query()->when($filters['q'] ?? null, fn ($q, $text) => $q->where('name', 'like', '%'.$text.'%'))
+                ->when($filters['item'] ?? null, fn ($q, $item) => $q->whereKey($item))
                 ->when($filters['availability'] ?? null, fn ($q, $availability) => $availability === 'empty' ? $q->where('quantity_milli', 0) : $q->where('quantity_milli', '>', 0))
                 ->orderBy('name')->paginate(15, ['*'], 'items_page')->withQueryString();
-            $movements = ManualStockMovement::with('item')->when($filters['item'] ?? null, fn ($q, $item) => $q->where('manual_stock_item_id', $item))->latest('id')->paginate(15, ['*'], 'movements_page')->withQueryString();
+            $movements = ManualStockMovement::with('item')->when($filters['item'] ?? null, fn ($q, $item) => $q->where('manual_stock_item_id', $item))
+                ->when($filters['q'] ?? null, fn ($q, $text) => $q->whereHas('item', fn ($q) => $q->where('name', 'like', '%'.$text.'%')))
+                ->when($filters['availability'] ?? null, fn ($q, $availability) => $q->whereHas('item', fn ($q) => $availability === 'empty' ? $q->where('quantity_milli', 0) : $q->where('quantity_milli', '>', 0)))
+                ->latest('id')->paginate(15, ['*'], 'movements_page')->withQueryString();
 
-            return view('admin.manual-stock.index', [
+            return [
                 'items' => $items, 'movements' => $movements, 'filters' => $filters,
                 'choices' => ManualStockItem::orderBy('name')->get(['id', 'name', 'unit', 'quantity_milli']),
                 'counts' => ['all' => ManualStockItem::count(), 'available' => ManualStockItem::where('quantity_milli', '>', 0)->count(), 'empty' => ManualStockItem::where('quantity_milli', 0)->count()],
-            ]);
+            ];
         });
     }
 

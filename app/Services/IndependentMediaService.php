@@ -11,7 +11,8 @@ class IndependentMediaService
 {
     public function store(UploadedFile $file, string $directory): string
     {
-        $path = $file->storeAs('orders/'.$directory, Str::uuid().'.'.$file->extension(), 'local');
+        // Copy the temporary original so metadata reads and transaction retries stay valid.
+        $path = Storage::disk('local')->putFileAs('orders/'.$directory, $file, Str::uuid().'.'.$file->extension());
         if (! $path) {
             throw new RuntimeException('تعذر حفظ الملف. حاول مرة أخرى.');
         }

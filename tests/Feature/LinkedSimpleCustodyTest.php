@@ -76,9 +76,10 @@ class LinkedSimpleCustodyTest extends TestCase
         $this->assertSame(25050, $this->balances()['custody']);
         $this->assertSame(0, $this->balances()['expenses']);
         $this->assertDatabaseCount('simple_account_entries', 1);
-        $this->post($url, array_replace($data, ['name' => 'أكبر من الخزنة', 'opening_amount' => '1000', 'idempotency_key' => (string) Str::uuid()]))->assertSessionHasErrors('amount');
-        $this->assertDatabaseCount('independent_custody_holders', 1);
-        $this->assertDatabaseCount('independent_custody_entries', 1);
+        $this->post($url, array_replace($data, ['name' => 'أكبر من الخزنة', 'opening_amount' => '1000', 'idempotency_key' => (string) Str::uuid()]))->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('independent_custody_holders', 2);
+        $this->assertDatabaseCount('independent_custody_entries', 2);
+        $this->assertSame(-25050, $this->balances()['cash']);
     }
 
     public function test_both_pages_share_idempotency_and_changed_sources_cannot_reuse_a_request(): void
@@ -134,7 +135,6 @@ class LinkedSimpleCustodyTest extends TestCase
     {
         $holder = $this->holder();
         $url = route('admin.independent-custody.store');
-        $this->post($url, $this->payload('grant', '1000.01', ['holder_id' => $holder->id]))->assertSessionHasErrors('amount');
         $this->post($url, $this->payload('grant', '100', ['holder_id' => $holder->id, 'occurred_on' => '2026-12-06']))->assertSessionHasNoErrors();
         foreach (['expense', 'return'] as $type) {
             $this->post($url, $this->payload($type, '100.01', ['holder_id' => $holder->id]))->assertSessionHasErrors('amount');
@@ -146,22 +146,22 @@ class LinkedSimpleCustodyTest extends TestCase
         $this->assertSame(10000, $this->balances()['custody']);
     }
 
-    public function test_return_cannot_be_cancelled_after_cash_was_spent_and_funding_cannot_be_removed(): void
+    public function test_voiding_income_and_returns_can_leave_negative_cash_without_losing_custody(): void
     {
         $holder = $this->holder();
         $url = route('admin.simple-accounts.store');
         $this->post($url, $this->payload('income', '500'))->assertSessionHasNoErrors();
         $income = SimpleAccountEntry::where('type', 'income')->firstOrFail();
         $this->post($url, $this->payload('custody_grant', '1500', ['holder_id' => $holder->id]))->assertSessionHasNoErrors();
-        $this->post(route('admin.simple-accounts.void', $income))->assertSessionHasErrors('amount');
+        $this->post(route('admin.simple-accounts.void', $income))->assertSessionHasNoErrors();
         $this->post($url, $this->payload('custody_return', '1500', ['holder_id' => $holder->id]))->assertSessionHasNoErrors();
         $returned = SimpleAccountEntry::where('type', 'custody_return')->firstOrFail();
         $this->post($url, $this->payload('expense', '1500', ['payment_source' => 'cash']))->assertSessionHasNoErrors();
-        $this->post(route('admin.simple-accounts.void', $returned))->assertSessionHasErrors('amount');
-        $this->assertNull($returned->fresh()->voided_at);
-        $this->assertNull($returned->fresh()->custodyEntry->voided_at);
-        $this->assertSame(0, $this->balances()['cash']);
-        $this->assertSame(0, $this->balances()['custody']);
+        $this->post(route('admin.simple-accounts.void', $returned))->assertSessionHasNoErrors();
+        $this->assertNotNull($returned->fresh()->voided_at);
+        $this->assertNotNull($returned->fresh()->custodyEntry->voided_at);
+        $this->assertSame(-200000, $this->balances()['cash']);
+        $this->assertSame(150000, $this->balances()['custody']);
     }
 
     public function test_funding_uses_money_available_at_the_actual_movement_not_an_earlier_same_day_deficit(): void

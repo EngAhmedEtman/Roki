@@ -1,10 +1,7 @@
 import { createIcons, icons } from 'lucide';
 import { normalizeMoney, parseCents, settlementPreview } from './finance-math.js';
-import './simple-accounts.js';
-import './manual-stock.js';
-import './independent-custody.js';
 import './simple-orders.js';
-import './simple-order-list.js';
+import './independent-workspace.js';
 
 /* ---------- Icons ---------- */
 const renderIcons = () => createIcons({ icons });
@@ -156,7 +153,7 @@ document.addEventListener('click', e => {
     if (closer) closer.closest('dialog')?.close();
 });
 document.addEventListener('mousedown', e => {
-    if (e.target instanceof HTMLDialogElement && e.target.open) {
+    if (e.target instanceof HTMLDialogElement && e.target.open && !e.target.classList.contains('iw-modal')) {
         const rect = e.target.getBoundingClientRect();
         const inside = e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom;
         if (!inside) e.target.close();

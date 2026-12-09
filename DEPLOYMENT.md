@@ -31,7 +31,7 @@ npm run build
 مثال PowerShell، من جذر المشروع. اختر كلمة مرور محلية للتجربة في المتغير المشار إليه؛ لا تستخدم بيانات إنتاج:
 
 ```powershell
-$env:APP_ENV = 'testing'
+$env:APP_ENV = 'local'
 $env:APP_URL = 'http://127.0.0.1:8787'
 $env:ASSET_URL = 'http://127.0.0.1:8787'
 $env:DB_CONNECTION = 'sqlite'
@@ -46,7 +46,7 @@ php artisan db:seed --class=FinanceScenarioSeeder --force
 php artisan serve --host=127.0.0.1 --port=8787 --no-reload
 ```
 
-في طرفية ثانية، عيّن نفس `ROKI_SMOKE_PASSWORD` ثم شغّل `npx playwright test`. الاختبار يستخدم Edge المثبت محليًا، ولا يغير قاعدة المشروع. ضبط `ASSET_URL` على نفس منفذ السيرفر ضروري لتحميل JavaScript والخطوط دون CORS. النتائج والصور في `storage/framework/testing/`.
+في طرفية ثانية، عيّن نفس `ROKI_SMOKE_PASSWORD` ثم شغّل `npx playwright test`. الاختبار يستخدم Edge المثبت محليًا، ولا يغير قاعدة المشروع. استخدم `APP_ENV=local` لسيرفر المتصفح؛ بيئة `testing` تخصص قرصًا وهميًا لرفع ملفات Livewire داخل اختبارات PHP. ضبط `ASSET_URL` على نفس منفذ السيرفر ضروري لتحميل JavaScript والخطوط دون CORS. النتائج والصور في `storage/framework/testing/`.
 
 ## النشر المعتاد
 
@@ -83,3 +83,7 @@ Simple-order follow-up supports compact rows (the initial default) and cards, wi
 Independent custody is linked to simple accounts by migration `2026_12_14_000001_link_custody_to_simple_accounts`. A grant (including a new person's initial funded amount) debits simple cash; a return credits cash. Neither is income or expense. Custody expenses enter the central expense totals and categories once and have zero cash effect. Cash expenses debit cash normally. Both entry points share a unique linked entry, acquire the book lock before the holder lock, and save or cancel both sides in one transaction. Monetary custody actions require both module permissions. No legacy ledger, original custody module, order or stock records are changed.
 
 The migration imports existing custody history as `is_legacy_custody` entries, retaining dates, amounts and cancellation flags, with zero cash effect so existing balances are preserved. The new source column identifies cash/custody and the person, and legacy imports are labeled in both histories. After new linked movements exist, the down migration refuses to remove their financial history; recovery uses the matching full database/source backup. Verify preexisting simple cash, courier and holder balances, old entry rows and the legacy ledger before and after deployment, and check that imported history matches the original custody records.
+
+The independent workspace now uses Livewire for account/custody/stock forms, filters, pagination, order saving and status changes, with SPA navigation between its four pages. All filters are inside «التصفية المتقدمة». Accounts, custody and stock use compact summaries and modal forms; order rows/cards retain their existing layout. Order uploads use Livewire temporary storage (20 MB per PDF, 8 MB per image), then the existing private immutable media service. Failed saves retain the editor draft and file selections.
+
+Simple cash may be negative, including when granting custody or funding a new holder beyond available cash, or cancelling a previous receipt. These movements keep their full cash effect without creating artificial income. Custody balances and stock quantities retain their existing nonnegative checks. This workspace update requires no schema or historical-data changes. Before and after deployment, compare every business row (including linked custody entries), all balances and the legacy ledger. Run overdraft, expense and return checks inside a rolled-back transaction.

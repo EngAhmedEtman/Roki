@@ -1,0 +1,8 @@
+@props(['title', 'description' => null, 'action' => 'save', 'submit' => 'حفظ', 'size' => 'md'])
+<dialog class="modal modal--{{ $size }} iw-modal" wire:ignore.self x-data="{ uploading: false }" x-init="$el.showModal()" x-on:livewire-upload-start="uploading = true" x-on:livewire-upload-finish="uploading = false" x-on:livewire-upload-error="uploading = false" x-on:livewire-upload-cancel="uploading = false" @cancel.prevent="$wire.closeModal()" aria-labelledby="iw-modal-heading" wire:key="iw-modal-{{ $attributes->get('modal-key', 'form') }}">
+    <form wire:submit="{{ $action }}" x-on:submit.capture="if (uploading) { $event.preventDefault(); $event.stopImmediatePropagation(); }" data-no-lock>
+        <header class="modal__head"><div><h2 id="iw-modal-heading">{{ $title }}</h2>@if($description)<p>{{ $description }}</p>@endif</div><button type="button" class="modal__close" wire:click="closeModal" aria-label="إغلاق"><i data-lucide="x" aria-hidden="true"></i></button></header>
+        <div class="modal__body">@if($errors->any())<div class="iw-errors" role="alert">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif {{ $slot }}</div>
+        <footer class="modal__foot"><button type="submit" class="btn btn-primary" :disabled="uploading"><span x-show="!uploading" wire:loading.remove wire:target="{{ $action }}">{{ $submit }}</span><span x-show="uploading" x-cloak>جارٍ رفع الصورة…</span><span wire:loading wire:target="{{ $action }}">جارٍ الحفظ…</span></button><button type="button" class="btn btn-ghost" wire:click="closeModal">إلغاء</button></footer>
+    </form>
+</dialog>

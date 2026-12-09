@@ -17,6 +17,11 @@ class SimpleAccountController extends Controller
 {
     public function index(Request $request, SimpleAccountService $service)
     {
+        return view('admin.simple-accounts.index', $this->data($request, $service));
+    }
+
+    public function data(Request $request, SimpleAccountService $service)
+    {
         $filters = $request->validate([
             'type' => ['nullable', Rule::in(array_keys(SimpleAccountEntry::TYPES))],
             'category' => ['nullable', Rule::in(array_keys(SimpleAccountEntry::CATEGORIES))],
@@ -48,7 +53,7 @@ class SimpleAccountController extends Controller
             $months = $months->unique()->sortDesc()->values();
             $custodyHolders = auth()->user()->can('independent_custody.manage') ? IndependentCustodyHolder::withBalance()->orderBy('name')->get() : collect();
 
-            return view('admin.simple-accounts.index', compact('book', 'summary', 'period', 'rows', 'filters', 'months', 'custodyHolders'));
+            return compact('book', 'summary', 'period', 'rows', 'filters', 'months', 'custodyHolders');
         });
     }
 
