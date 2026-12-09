@@ -24,6 +24,7 @@ Route::middleware(['auth', 'active', 'staff'])->prefix('admin')->name('admin.')-
     Route::middleware('can:simple_orders.manage')->prefix('simple-orders')->name('simple-orders.')->group(function () {
         Route::get('/', [SimpleOrderController::class, 'index'])->name('index');
         Route::get('create', [SimpleOrderController::class, 'create'])->name('create');
+        Route::get('aramex', [SimpleOrderController::class, 'aramex'])->name('aramex');
         Route::post('catalog', [SimpleOrderMediaController::class, 'store'])->name('catalog.store');
         Route::get('catalog/{item}/image', [SimpleOrderMediaController::class, 'catalogImage'])->name('catalog-image');
         Route::get('{simpleOrder}/items/{item}/image', [SimpleOrderMediaController::class, 'itemImage'])->name('items.image');

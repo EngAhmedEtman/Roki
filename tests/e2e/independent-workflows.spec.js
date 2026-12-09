@@ -142,17 +142,23 @@ test('ready-made card and sticker entries use one compact dialog and preserve cu
     await expect(page.locator('.simple-order-card')).toHaveCount(1);
     await expect(page.locator('.simple-order-card img')).toHaveCount(2);
     const card = page.locator('.simple-order-card');
+    await expect(page.locator('[data-order-layout]')).toHaveAttribute('data-order-layout', 'rows');
+    expect((await card.locator('img').first().boundingBox()).height).toBeLessThanOrEqual(48);
     await expect(card).toContainText('62.25');
     for (const status of ['at_courier', 'delivered', 'collected']) {
         const statusForm = card.locator('[data-simple-status-form]');
         const version = Number(await statusForm.locator('[name=version]').inputValue());
         await statusForm.locator('[name=status]').selectOption(status);
-        await statusForm.getByRole('button', { name: 'تحديث', exact: true }).click();
         await expect(statusForm.locator('[name=version]')).toHaveValue(String(version + 1));
+        await expect(page.locator('[data-list-feedback]')).toContainText('تم تحديث حالة الطلب');
         await expect(statusForm.locator('[name=status]')).toHaveValue(status);
         await expect(card).toContainText('62.25');
         await expect(card.locator('img')).toHaveCount(2);
     }
+    await snapshot(page, 'simple-order-followup-rows');
+    await page.locator('[data-view-choice=cards]').click();
+    await expect(page.locator('[data-order-layout]')).toHaveAttribute('data-order-layout', 'cards');
+    expect((await card.locator('img').first().boundingBox()).height).toBeLessThanOrEqual(100);
     await snapshot(page, 'simple-order-followup-cards');
     await page.locator('#simple-status-filter').selectOption('collected');
     await page.locator('.simple-history-filters button[type=submit]').click();
@@ -165,6 +171,63 @@ test('ready-made card and sticker entries use one compact dialog and preserve cu
     await page.emulateMedia({ media: 'print' });
     await expect(page.locator('[data-simple-status-form]')).not.toBeVisible();
     await expect(page.locator('.simple-order-receipt')).toContainText('62.25');
+    expect(errors).toEqual([]);
+});
+
+test('order rows support live priority sorting, tracking selections and safe concurrent status updates', async ({ page, context }) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await login(page);
+    await page.goto('/admin/simple-orders/create');
+    const token = await page.locator('meta[name=csrf-token]').getAttribute('content');
+    const prefix = `متابعة-${crypto.randomUUID().slice(0, 8)}`;
+    const ids = {};
+    for (const [index, status] of ['new', 'at_courier', 'delivered', 'collected'].entries()) {
+        const response = await page.request.post('/admin/simple-orders', { maxRedirects: 0, form: { _token: token, customer_name: `${prefix} ${status}`, phone: '01012345678', aramex_code: `5501491378${index}`, shipping: '10', discount: '0', extra: '0', deposit: '5', idempotency_key: crypto.randomUUID(), 'items[0][catalog_key]': 'custom', 'items[0][title]': 'كارت', 'items[0][quantity]': '2', 'items[0][unit_price]': '20' } });
+        expect(response.status()).toBe(302);
+        const id = response.headers().location.match(/\/(\d+)$/)[1];
+        ids[status] = id;
+        if (status !== 'new') expect((await page.request.post(`/admin/simple-orders/${id}/status`, { headers: { Accept: 'application/json' }, form: { _token: token, status, version: 1 } })).status()).toBe(200);
+    }
+    await page.goto(`/admin/simple-orders?q=${encodeURIComponent(prefix)}&sort=uncollected_first&view=rows`);
+    const rows = page.locator('[data-order-id]');
+    await expect(rows).toHaveCount(4);
+    expect(await rows.evaluateAll(elements => elements.map(element => element.dataset.state))).toEqual(['delivered', 'at_courier', 'new', 'collected']);
+    expect(new Set(await rows.evaluateAll(elements => elements.map(element => getComputedStyle(element).backgroundColor))).size).toBe(4);
+    await expect(page.locator('[data-aramex-bulk] [type=submit]')).toBeDisabled();
+    await page.locator('[data-select-all]').check();
+    await expect(page.locator('[data-selection-count]')).toHaveText('4 طلب محدد');
+    await page.locator('[data-selection-clear]').click();
+    await rows.nth(0).locator('[data-track-order]').check();
+    await rows.nth(1).locator('[data-track-order]').check();
+    const individual = rows.first().getByRole('link', { name: 'استعلام أراميكس', exact: true });
+    await expect(individual).toHaveAttribute('href', 'https://www.aramex.com/eg/ar/track/results?source=aramex&ShipmentNumber=55014913782');
+    await context.route('https://www.aramex.com/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>Tracking preview</p>' }));
+    const popupPromise = page.waitForEvent('popup');
+    await page.locator('[data-aramex-bulk] [type=submit]').click();
+    const popup = await popupPromise;
+    await popup.waitForURL('https://www.aramex.com/**');
+    expect(new URL(popup.url()).searchParams.get('ShipmentNumber')).toBe('55014913782,55014913781');
+    await popup.close();
+    await rows.first().locator('[name=status]').selectOption('collected');
+    await expect(page.locator('[data-list-feedback]')).toContainText('تم تحديث حالة الطلب');
+    expect(await rows.evaluateAll(elements => elements.map(element => element.dataset.state))).toEqual(['at_courier', 'new', 'collected', 'collected']);
+    await expect(page.locator('[data-track-order]:checked')).toHaveCount(2);
+    await snapshot(page, 'simple-order-status-priority');
+    await page.locator('#simple-followup-filter').selectOption('undelivered');
+    await page.locator('.simple-history-filters button[type=submit]').click();
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first().locator('[data-simple-status-form] button[type=submit]')).toBeHidden();
+    await page.locator(`[data-order-id="${ids.new}"] [name=status]`).selectOption('delivered');
+    await expect(rows).toHaveCount(1);
+    const courier = page.locator(`[data-order-id="${ids.at_courier}"]`);
+    const version = await courier.locator('[name=version]').inputValue();
+    expect((await page.request.post(`/admin/simple-orders/${ids.at_courier}/status`, { headers: { Accept: 'application/json' }, form: { _token: token, status: 'delivered', version } })).status()).toBe(200);
+    await courier.locator('[name=status]').selectOption('collected');
+    await expect(courier.locator('[name=status]')).toBeDisabled();
+    await expect(page.locator('[data-list-refresh]')).toBeVisible();
+    await page.locator('[data-list-refresh]').click();
+    await expect(rows).toHaveCount(0);
     expect(errors).toEqual([]);
 });
 

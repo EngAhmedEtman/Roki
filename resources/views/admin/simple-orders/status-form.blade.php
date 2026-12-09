@@ -1,4 +1,4 @@
-<form method="post" action="{{ route('admin.simple-orders.status', $order) }}" class="simple-order-status" data-simple-status-form data-order-status="{{ $order->status }}">
+<form method="post" action="{{ route('admin.simple-orders.status', $order) }}" class="simple-order-status" data-simple-status-form data-order-status="{{ $order->status }}" data-no-lock>
     @csrf
     <input type="hidden" name="version" value="{{ $order->version }}">
     <label for="simple-status-{{ $order->id }}">الحالة</label>

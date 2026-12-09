@@ -4,6 +4,7 @@ import './simple-accounts.js';
 import './manual-stock.js';
 import './independent-custody.js';
 import './simple-orders.js';
+import './simple-order-list.js';
 
 /* ---------- Icons ---------- */
 const renderIcons = () => createIcons({ icons });
